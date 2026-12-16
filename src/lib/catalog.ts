@@ -1,4 +1,5 @@
 import type { NodeKind, ParamValue } from './types';
+import { MATERIAL_BANK } from './materials';
 
 export type ParamKind = 'number' | 'vec3' | 'color' | 'select' | 'text' | 'bool' | 'target';
 export interface ParamSpec {
@@ -28,7 +29,7 @@ export interface KindSpec {
 }
 
 export const SHAPES = ['box', 'sphere', 'cylinder', 'cone', 'torus', 'crate', 'character', 'building', 'lamppost', 'sign', 'ship'];
-export const MATERIALS = ['matte', 'metal', 'glossy', 'neon'];
+export const MATERIALS = MATERIAL_BANK.map((m) => m.id);
 export const PRESETS = ['studio', 'sf-street', 'plaza', 'desert'];
 export const TIMES = ['dawn', 'day', 'dusk', 'night'];
 export const WEATHERS = ['clear', 'fog', 'rain'];
@@ -43,6 +44,7 @@ export const LABELS: Record<string, string> = {
   matte: 'Mat', metal: 'Métal', glossy: 'Brillant', neon: 'Néon',
   box: 'Cube', sphere: 'Sphère', cylinder: 'Cylindre', cone: 'Cône', torus: 'Tore', crate: 'Caisse',
   character: 'Personnage', building: 'Immeuble', lamppost: 'Lampadaire', sign: 'Enseigne', ship: 'Vaisseau',
+  ...Object.fromEntries(MATERIAL_BANK.map((m) => [m.id, m.label])),
   linear: 'Linéaire', in: 'Accélère', out: 'Ralentit', inOut: 'Doux'
 };
 

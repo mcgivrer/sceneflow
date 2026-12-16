@@ -1,0 +1,55 @@
+<script lang="ts">
+  import { Handle, Position } from '@xyflow/svelte';
+  import { app } from '../lib/app.svelte';
+  import { KINDS, summary } from '../lib/catalog';
+
+  let { id, selected }: { id: string; selected?: boolean } = $props();
+  const n = $derived(app.node(id));
+  const spec = $derived(n ? KINDS[n.type] : undefined);
+  const st = $derived(app.status[id] ?? { state: 'wait', n: 0 });
+  const prob = $derived(app.problems.find((p) => p.nodeId === id && p.level === 'error') ? 'error' : app.problems.find((p) => p.nodeId === id) ? 'warn' : '');
+  const dur = $derived(n && spec && spec.duration !== null ? (n.duration ?? spec.duration) : null);
+  const badge = $derived(
+    st.state === 'run' ? '◉ en cours' : st.state === 'done' ? (st.n > 1 ? `✓ ×${st.n}` : '✓') : '○ attente'
+  );
+</script>
+
+{#if n && spec}
+  <div class="sfn" class:sel={selected} class:rv={app.runView} class:p-err={prob === 'error'} data-state={st.state} style="--c:{spec.color}">
+    {#if spec.in}<Handle type="target" position={Position.Left} />{/if}
+    <div class="hd">
+      <span class="gl">{spec.glyph}</span>
+      <span class="tt">{n.name ?? spec.label}</span>
+      {#if prob}<span class="pb" title="Problème de validation">{prob === 'error' ? '⛔' : '⚠'}</span>{/if}
+    </div>
+    <div class="id">{id} · {spec.label}{#if dur !== null && dur !== 0} · {dur} s{/if}</div>
+    {#if summary(n.type, n.params)}<div class="sm">{summary(n.type, n.params)}</div>{/if}
+    {#if app.runView}
+      <div class="bd">
+        <span class="badge {st.state}">{badge}</span>
+        {#if n.type === 'loop' && st.n > 0}<span class="chip">i = {st.loopI ?? 0}/{n.params.count}</span>{/if}
+      </div>
+    {/if}
+    {#if spec.out}<Handle type="source" position={Position.Right} />{/if}
+  </div>
+{/if}
+
+<style>
+  .sfn { width: 200px; background: rgba(10, 16, 23, .94); border: 1px solid color-mix(in srgb, var(--c) 55%, #000); border-left: 4px solid var(--c); border-radius: 4px; padding: 7px 10px 8px; font-family: var(--mono); color: var(--text); box-shadow: 0 0 0 0 transparent; transition: opacity .15s, box-shadow .15s; }
+  .sfn.sel { box-shadow: 0 0 0 2px var(--c), 0 0 18px color-mix(in srgb, var(--c) 55%, transparent); }
+  .sfn.rv[data-state='wait'] { opacity: .6; }
+  .sfn.rv[data-state='run'] { box-shadow: 0 0 14px color-mix(in srgb, var(--c) 70%, transparent); border-color: var(--c); }
+  .sfn.p-err { border-color: var(--err); }
+  .hd { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 13px; }
+  .gl { color: var(--c); width: 16px; text-align: center; }
+  .tt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .id { font-size: 10px; color: var(--dim); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sm { font-size: 11px; color: var(--muted); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bd { margin-top: 6px; display: flex; gap: 6px; align-items: center; }
+  .badge { font-size: 10px; padding: 1px 7px; border-radius: 9px; border: 1px solid var(--line2); color: var(--dim); }
+  .badge.run { color: #061014; background: var(--c); border-color: var(--c); animation: pulse 1s ease-in-out infinite; }
+  .badge.done { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
+  @keyframes pulse { 50% { opacity: .55; } }
+  :global(.svelte-flow__handle) { width: 10px; height: 10px; background: #0b1219; border: 2px solid var(--accent); }
+  :global(.svelte-flow__handle.connectingto), :global(.svelte-flow__handle:hover) { background: var(--accent); }
+</style>

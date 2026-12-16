@@ -93,7 +93,7 @@ export function buildExtraDecor(preset: string, k: DecorKit): boolean {
     k.box(40, 0.1, 9, 0, 0.05, 0, 0x57534c, 1);
     const wallC = [0xe2d6bd, 0xd8c8a4, 0xcdbb97], roofC = [0x8a3b2a, 0x6b3a2a, 0x59402e];
     for (const side of [-1, 1]) for (let i = 0; i < 6; i++) {
-      const w = 5 + r() * 2.5, h = 4 + r() * 2.5, d = 5.5, x = -18 + i * 7.5 + r(), z = side * 8.5 - (side > 0 ? -2 : 4);
+      const w = 5 + r() * 2.5, h = 4 + r() * 2.5, d = 5.5, x = -18 + i * 7.5 + r(), z = side > 0 ? 16 : -12;
       const body = k.box(w, h, d, x, h / 2, z, wallC[(r() * 3) | 0]);
       for (const bx of [-0.45, 0, 0.45]) k.box(0.16, h, d + 0.1, x + bx * w, h / 2, z, 0x3a2a1c);
       k.box(w + 0.1, 0.16, d + 0.1, x, h * 0.55, z, 0x3a2a1c);

@@ -62,10 +62,21 @@ Gemini Nano nécessite un Chrome récent (API Prompt, desktop), environ 22 Go d'
 | `src/components/` | Interface Svelte (graphe, inspecteur, timeline…) |
 | `tests/` | Tests Node |
 
+## Matériaux, environnements, météo, saisons
+
+- **Matériaux** : ~60 matériaux procéduraux en 9 familles (`src/lib/materials.ts`), sans texture externe (reliefs générés par canvas, `proctex.ts`). L'inspecteur d'un nœud Objet propose un sélecteur par famille avec vignettes, et la création de matériaux personnalisés, sérialisés dans le DSL sous `materials:`.
+- **Environnements** : sf-street, plaza, desert, forest, beach, mountain, medieval, studio, interior.
+- **Météo** : clear, cloudy, fog, rain, storm (éclairs), snow, auto (tirage déterministe pondéré par la saison, selon la graine).
+- **Saisons** : spring, summer, autumn, winter (feuillage, sol, neige, lumière) ; le nœud Environnement fond d'une saison à l'autre sur sa durée. Pluie, neige et éclairs sont pilotés par le temps de la timeline.
+
+### Coût des ombres de lampes ponctuelles
+
+Chaque lampe ponctuelle qui projette une ombre exige une cube shadow map : **6 rendus de la scène par image**, à la résolution choisie (256, 512 ou 1024 px par face). Le budget (0, 1, 2 ou 4 lampes) retient les lampes les plus fortes de la timeline ; par défaut 2 lampes à 512 px. Le soleil/la lune et les projecteurs gardent leur ombre propre.
+
 ## Limites connues
 
-Les lumières ponctuelles ne projettent pas d'ombre ; la mise en page mobile est minimale ; le chemin Gemini Nano réel et le Web Worker n'ont pas été exercés en test ; les performances sur GPU réel ne sont pas mesurées.
+Les performances sur GPU réel ne sont pas mesurées (captures faites en rendu logiciel) ; le chemin Gemini Nano réel et le Web Worker n'ont pas été exercés en test ; les nuages sont des sprites doux (pas de volumétrie) ; l'intérieur ne bloque pas la lumière du soleil ; ajouter `?debug` à l'URL expose `window.__app` et `window.__stage`.
 
 ## Feuille de route
 
-Phase 2 : éditeur 3D d'objets (points, arêtes, faces), sculpt, éditeur de matériaux avec banque d'environ 50 matériaux, environnements prédéfinis avec météo et saisons.
+Phase 2 : éditeur 3D d'objets (points, arêtes, faces) et sculpt.

@@ -5,7 +5,7 @@ import { validate, linkId } from './validate';
 import { evalExpr, isExpr, exprBody, makeMath } from './expr';
 import type { Scope } from './expr';
 import {
-  CAM_DEFAULT, ENV_DEFAULT, TIME_PRESETS, WEATHER_PRESETS, addV, ease as easeFn, evalTrack,
+  CAM_DEFAULT, ENV_DEFAULT, SEASON_PRESETS, TIME_PRESETS, WEATHER_PRESETS, pickWeather, addV, ease as easeFn, evalTrack,
   hashStr, hexToRgb, isNum, isVec, mulberry32, scaleV, subV
 } from './tracks';
 
@@ -258,8 +258,12 @@ export function compile(g: Graph, seed: number = g.seed, opt: CompileOptions = {
           if (!tab) return;
           for (const [k, v] of Object.entries(tab)) trk('env.' + k).move(t0, t1, v, dose, e);
         };
+        const season = str(P.season, 'summer');
+        let wx = str(P.weather, '');
+        if (wx === 'auto') wx = pickWeather(season, rand);          // tirage déterministe (graine)
         apply(TIME_PRESETS[str(P.time, '')]);
-        apply(WEATHER_PRESETS[str(P.weather, '')]);
+        apply(WEATHER_PRESETS[wx]);
+        apply(SEASON_PRESETS[season]);
         void eid;
         doneExec();
         break;

@@ -1,7 +1,7 @@
 // Intention → graphe (Gemini Nano via Prompt API, ou MODE DÉMO par mots-clés) + retouches.
 // Règle : Nano n'écrit JAMAIS de JS. Les schémas n'ont aucun champ de code, et applyOps refuse « code ».
 import type { Graph, LinkDef, NodeDef, NodeKind, ParamValue } from './types';
-import { KINDS, SHAPES, MATERIALS, PRESETS, TIMES, WEATHERS, LABELS } from './catalog';
+import { KINDS, SHAPES, MATERIALS, PRESETS, TIMES, WEATHERS, SEASONS, LABELS } from './catalog';
 import { INTENT_SCHEMA, OPS_SCHEMA, autoLayout } from './dsl';
 
 export type NanoState = 'available' | 'downloadable' | 'downloading' | 'unavailable' | 'absent';
@@ -21,7 +21,7 @@ export async function nanoStatus(): Promise<NanoState> {
 // ─── Intention ─────────────────────────────────────────────────
 export interface IntentObject { nom: string; forme: string; materiau?: string; couleur?: string; position?: number[]; quantite?: number; }
 export interface Intent {
-  titre?: string; decor: string; heure: string; meteo: string;
+  titre?: string; decor: string; heure: string; meteo: string; saison?: string;
   objets: IntentObject[]; camera?: string;
 }
 
@@ -44,7 +44,7 @@ export function sanitizeIntent(raw: any): Intent {
   }
   return {
     titre: typeof raw?.titre === 'string' ? raw.titre.slice(0, 60) : undefined,
-    decor: pick(raw?.decor, PRESETS, 'sf-street'), heure: pick(raw?.heure, TIMES, 'day'), meteo: pick(raw?.meteo, WEATHERS, 'clear'),
+    decor: pick(raw?.decor, PRESETS, 'sf-street'), heure: pick(raw?.heure, TIMES, 'day'), meteo: pick(raw?.meteo, WEATHERS, 'clear'), saison: pick(raw?.saison, SEASONS, 'summer'),
     objets, camera: pick(raw?.camera, CAMS, 'fixe')
   };
 }
@@ -75,7 +75,7 @@ export function intentToGraph(intent: Intent): Graph {
   let tail = add({ id: 'start', type: 'start', params: {} }).id;
   let tailLink: Partial<LinkDef> = {};
   const chain = (id: string) => { g.links.push({ from: tail, to: id, ...tailLink }); tailLink = {}; tail = id; };
-  const env = add(newNode(g, 'environment', { preset: intent.decor, time: intent.heure, weather: intent.meteo }, 'Environnement', 'env'));
+  const env = add(newNode(g, 'environment', { preset: intent.decor, time: intent.heure, weather: intent.meteo, season: intent.saison ?? 'summer' }, 'Environnement', 'env'));
   chain(env.id);
   const m = intent.objets.length;
   intent.objets.forEach((o, idx) => {
@@ -143,10 +143,13 @@ const COLOR_WORDS: Record<string, string> = {
 
 export function demoIntent(text: string): Intent {
   const s = strip(text);
-  const decor = /\bplace\b|esplanade|plaza|parvis/.test(s) ? 'plaza' : /desert|dune|sable/.test(s) ? 'desert' : /studio/.test(s) ? 'studio'
-    : /ruelle|\brue\b|cyber|\bsf\b|ville|street|alley|neon/.test(s) ? 'sf-street' : 'sf-street';
+  const decor = /\bplace\b|esplanade|plaza|parvis/.test(s) ? 'plaza' : /desert|dune|sable/.test(s) ? 'desert' : /foret|sous-bois|arbres/.test(s) ? 'forest'
+    : /plage|\bmer\b|ocean|littoral/.test(s) ? 'beach' : /montagne|alpes|sommet/.test(s) ? 'mountain' : /medieval|moyen-age|village|chateau/.test(s) ? 'medieval'
+    : /interieur|salon|chambre|appartement/.test(s) ? 'interior' : /studio/.test(s) ? 'studio' : 'sf-street';
+  const saison = /printemps|spring/.test(s) ? 'spring' : /\bete\b|summer/.test(s) ? 'summer' : /automne|autumn|feuilles mortes/.test(s) ? 'autumn' : /hiver|winter|enneig/.test(s) ? 'winter' : 'summer';
   const heure = /nuit|night|minuit|neon/.test(s) ? 'night' : /aube|lever du soleil|dawn/.test(s) ? 'dawn' : /crepuscule|coucher|dusk/.test(s) ? 'dusk' : /\bjour\b|midi|day|matin|soleil/.test(s) ? 'day' : decor === 'sf-street' ? 'night' : 'day';
-  const meteo = /pluie|pleut|pluvieux|rain|orage|averse/.test(s) ? 'rain' : /brouillard|brume|fog/.test(s) ? 'fog' : 'clear';
+  const meteo = /orage|eclair|tonnerre|storm/.test(s) ? 'storm' : /neige|snow|enneig/.test(s) ? 'snow' : /pluie|pleut|pluvieux|rain|averse/.test(s) ? 'rain'
+    : /brouillard|brume|fog/.test(s) ? 'fog' : /nuageux|nuages|couvert|cloudy/.test(s) ? 'cloudy' : /selon la saison|meteo aleatoire/.test(s) ? 'auto' : 'clear';
   const objets: IntentObject[] = [];
   for (const [re, forme, nom] of OBJ_WORDS) {
     const m = re.exec(s);
@@ -161,7 +164,7 @@ export function demoIntent(text: string): Intent {
   }
   if (!objets.length) objets.push({ nom: 'Personnage', forme: 'character', quantite: 1 });
   const camera = /contre-?plong/.test(s) ? 'contre-plongee' : /plong/.test(s) ? 'plongee' : /orbite|tourne autour|360/.test(s) ? 'orbite' : /travelling|traveling|avance|suit/.test(s) ? 'travelling' : 'fixe';
-  return { titre: text.trim().slice(0, 48) || 'Scène', decor, heure, meteo, objets, camera };
+  return { titre: text.trim().slice(0, 48) || 'Scène', decor, heure, meteo, saison, objets, camera };
 }
 
 const INTENT_SYSTEM = `Tu es l'assistant d'un éditeur de scènes 3D. Réponds uniquement par un objet JSON conforme au schéma.
@@ -308,14 +311,19 @@ export function demoOps(text: string, g: Graph): Op[] {
   const ops: Op[] = [];
   const env = g.nodes.find((n) => n.type === 'environment');
   const setEnv = (cle: string, valeur: string) => { if (env) ops.push({ op: 'regler', noeud: env.id, cle, valeur }); };
-  if (/pluie|pleut|rain/.test(s)) setEnv('weather', 'rain');
+  if (/orage|eclair|tonnerre/.test(s)) setEnv('weather', 'storm');
+  else if (/neige/.test(s)) setEnv('weather', 'snow');
+  else if (/pluie|pleut|rain/.test(s)) setEnv('weather', 'rain');
   else if (/brouillard|brume/.test(s)) setEnv('weather', 'fog');
+  else if (/nuageux|nuages|couvert/.test(s)) setEnv('weather', 'cloudy');
   else if (/degage|beau temps|sans pluie|plus de pluie|arrete la pluie/.test(s)) setEnv('weather', 'clear');
+  if (/printemps/.test(s)) setEnv('season', 'spring'); else if (/\bete\b/.test(s)) setEnv('season', 'summer');
+  else if (/automne/.test(s)) setEnv('season', 'autumn'); else if (/hiver/.test(s)) setEnv('season', 'winter');
   if (/\bnuit\b/.test(s)) setEnv('time', 'night');
   else if (/aube/.test(s)) setEnv('time', 'dawn');
   else if (/crepuscule|coucher/.test(s)) setEnv('time', 'dusk');
   else if (/\bjour\b|plein soleil|midi/.test(s)) setEnv('time', 'day');
-  for (const [re, p] of [[/ruelle|\brue\b/, 'sf-street'], [/esplanade|\bplace\b/, 'plaza'], [/desert/, 'desert'], [/studio/, 'studio']] as const)
+  for (const [re, p] of [[/ruelle|\brue\b/, 'sf-street'], [/esplanade|\bplace\b/, 'plaza'], [/desert/, 'desert'], [/foret/, 'forest'], [/plage/, 'beach'], [/montagne/, 'mountain'], [/medieval|moyen-age/, 'medieval'], [/interieur|salon/, 'interior'], [/studio/, 'studio']] as const)
     if (/decor|passe|cadre|lieu/.test(s) && re.test(s)) setEnv('preset', p);
 
   const rm = /(?:supprime|enleve|retire|efface)\s+(?:le |la |l'|les |un |une )?([\w'-]+)/.exec(s);

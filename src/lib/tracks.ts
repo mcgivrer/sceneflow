@@ -92,12 +92,50 @@ export const TIME_PRESETS: Record<string, Record<string, number | number[]>> = {
   night: { sun: 38, sunAz: 30, sunColor: [0.55, 0.66, 1],  sunInt: 0.55, skyTop: [0.01, 0.015, 0.045], skyBottom: [0.05, 0.07, 0.14], ambient: 0.3, exposure: 1.25 }
 };
 export const WEATHER_PRESETS: Record<string, Record<string, number>> = {
-  clear: { fog: 0.004, rain: 0, wet: 0 },
-  fog:   { fog: 0.07,  rain: 0, wet: 0.35 },
-  rain:  { fog: 0.022, rain: 1, wet: 1 }
+  clear:  { fog: 0.004, rain: 0,   wet: 0,    cloud: 0.1,  snow: 0, storm: 0 },
+  cloudy: { fog: 0.01,  rain: 0,   wet: 0.1,  cloud: 0.85, snow: 0, storm: 0 },
+  fog:    { fog: 0.07,  rain: 0,   wet: 0.35, cloud: 0.5,  snow: 0, storm: 0 },
+  rain:   { fog: 0.022, rain: 1,   wet: 1,    cloud: 0.9,  snow: 0, storm: 0 },
+  storm:  { fog: 0.03,  rain: 1.4, wet: 1,    cloud: 1,    snow: 0, storm: 1 },
+  snow:   { fog: 0.03,  rain: 0,   wet: 0.15, cloud: 0.8,  snow: 1, storm: 0 }
 };
+/** Saison : feuillage (couleur, densité), teinte du sol herbeux, couverture de neige de base, éclairage solaire. */
+export const SEASON_PRESETS: Record<string, Record<string, number | number[]>> = {
+  spring: { foliage: [0.42, 0.72, 0.28], leaf: 0.8, groundTint: [0.34, 0.56, 0.24], snowBase: 0, sunMul: 1.0 },
+  summer: { foliage: [0.2, 0.5, 0.17], leaf: 1, groundTint: [0.3, 0.46, 0.18], snowBase: 0, sunMul: 1.12 },
+  autumn: { foliage: [0.78, 0.38, 0.1], leaf: 0.55, groundTint: [0.5, 0.38, 0.2], snowBase: 0, sunMul: 0.9 },
+  winter: { foliage: [0.3, 0.34, 0.28], leaf: 0, groundTint: [0.62, 0.64, 0.66], snowBase: 0.55, sunMul: 0.72 }
+};
+/** Probabilités de météo par saison (météo « auto » : tirage déterministe selon la graine). */
+export const SEASON_WEATHER: Record<string, [string, number][]> = {
+  spring: [['clear', 0.4], ['cloudy', 0.25], ['rain', 0.25], ['fog', 0.07], ['storm', 0.03]],
+  summer: [['clear', 0.6], ['cloudy', 0.15], ['storm', 0.12], ['rain', 0.08], ['fog', 0.05]],
+  autumn: [['cloudy', 0.3], ['rain', 0.3], ['fog', 0.2], ['clear', 0.15], ['storm', 0.05]],
+  winter: [['snow', 0.4], ['cloudy', 0.25], ['fog', 0.15], ['clear', 0.15], ['rain', 0.05]]
+};
+export function pickWeather(season: string, rand: () => number): string {
+  const tab = SEASON_WEATHER[season] ?? SEASON_WEATHER.summer;
+  let u = rand();
+  for (const [w, p] of tab) { if (u < p) return w; u -= p; }
+  return tab[0][0];
+}
+/** Éclairs déterministes : intensité 0..1 à l'instant t pour une graine donnée (cycle ≈ 5,5 s). */
+export function lightning(seed: number, t: number): { f: number; k: number } {
+  let f = 0, kk = -1;
+  const k0 = Math.floor(t / 5.5);
+  for (let k = k0 - 1; k <= k0; k++) {
+    if (k < 0) continue;
+    const r = mulberry32(hashStr(`${seed}|L|${k}`));
+    const s = k * 5.5 + r() * 3.2;
+    const d = t - s;
+    if (d < 0 || d > 1.2) continue;
+    const v = Math.exp(-d * 9) + (d > 0.2 ? 0.7 * Math.exp(-(d - 0.2) * 11) : 0);
+    if (v > f) { f = v; kk = k; }
+  }
+  return { f: Math.min(1, f), k: kk };
+}
 export const ENV_DEFAULT: Record<string, KeyValue> = {
-  preset: 'studio', ...TIME_PRESETS.day, ...WEATHER_PRESETS.clear
+  preset: 'studio', ...TIME_PRESETS.day, ...WEATHER_PRESETS.clear, ...SEASON_PRESETS.summer
 };
 export const CAM_DEFAULT: Record<string, KeyValue> = { pos: [0, 2, 10], look: [0, 1.4, 0], fov: 37.8 };
 

@@ -31,3 +31,24 @@ test('retouches démo (sans LanguageModel)', async () => {
   const r2 = await retouch('supprime la caisse', r.graph);
   assert.ok(!r2.graph.nodes.some((n) => n.params.shape === 'crate'));
 });
+
+test('mode démo : saisons, neige, orage, nouveaux décors', async () => {
+  const it = demoIntent('Forêt en automne sous un orage, un personnage');
+  assert.equal(it.decor, 'forest'); assert.equal(it.saison, 'autumn'); assert.equal(it.meteo, 'storm');
+  const it2 = demoIntent('Montagne en hiver, il neige');
+  assert.equal(it2.decor, 'mountain'); assert.equal(it2.saison, 'winter'); assert.equal(it2.meteo, 'snow');
+  const g = intentToGraph(it2);
+  assert.equal(g.nodes.find((n) => n.type === 'environment')!.params.season, 'winter');
+  assert.equal(compile(g).problems.filter((p) => p.level === 'error').length, 0);
+  const r = await retouch('passe en hiver avec de la neige', exampleGraph());
+  const env = r.graph.nodes.find((n) => n.id === 'env')!;
+  assert.equal(env.params.season, 'winter'); assert.equal(env.params.weather, 'snow');
+});
+
+test('schéma d\'intention : saison, décors et météos du catalogue', async () => {
+  const { INTENT_SCHEMA } = await import('../src/lib/dsl');
+  const p = INTENT_SCHEMA.properties as any;
+  assert.deepEqual(p.saison.enum, ['spring', 'summer', 'autumn', 'winter']);
+  assert.ok(p.decor.enum.length >= 8 && p.decor.enum.includes('forest'));
+  assert.ok(p.meteo.enum.includes('storm') && p.meteo.enum.includes('snow'));
+});

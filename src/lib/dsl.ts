@@ -2,7 +2,7 @@
 import YAML from 'yaml';
 import type { Graph, LinkDef, NodeDef, NodeKind, ParamValue } from './types';
 import { sanitizeMaterial, FAMILIES, BUMP_KINDS } from './materials';
-import { KINDS, SHAPES, MATERIALS, PRESETS, TIMES, WEATHERS, LIGHT_KINDS, EASES } from './catalog';
+import { KINDS, SHAPES, MATERIALS, PRESETS, TIMES, WEATHERS, SEASONS, EASES } from './catalog';
 
 const RESERVED = new Set(['type', 'name', 'duration', 'ease', 'code']);
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -220,6 +220,7 @@ export const INTENT_SCHEMA: Record<string, unknown> = {
     decor: { type: 'string', enum: PRESETS },
     heure: { type: 'string', enum: TIMES },
     meteo: { type: 'string', enum: WEATHERS },
+    saison: { type: 'string', enum: SEASONS },
     objets: {
       type: 'array',
       items: {

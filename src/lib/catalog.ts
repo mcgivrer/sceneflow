@@ -30,16 +30,19 @@ export interface KindSpec {
 
 export const SHAPES = ['box', 'sphere', 'cylinder', 'cone', 'torus', 'crate', 'character', 'building', 'lamppost', 'sign', 'ship'];
 export const MATERIALS = MATERIAL_BANK.map((m) => m.id);
-export const PRESETS = ['studio', 'sf-street', 'plaza', 'desert'];
+export const PRESETS = ['sf-street', 'plaza', 'desert', 'forest', 'beach', 'mountain', 'medieval', 'studio', 'interior'];
+export const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
 export const TIMES = ['dawn', 'day', 'dusk', 'night'];
-export const WEATHERS = ['clear', 'fog', 'rain'];
+export const WEATHERS = ['clear', 'cloudy', 'fog', 'rain', 'storm', 'snow', 'auto'];
 export const LIGHT_KINDS = ['point', 'spot', 'directional'];
 export const EASES = ['linear', 'in', 'out', 'inOut'];
 
 export const LABELS: Record<string, string> = {
   studio: 'Studio', 'sf-street': 'Ruelle SF', plaza: 'Esplanade', desert: 'Désert',
   dawn: 'Aube', day: 'Jour', dusk: 'Crépuscule', night: 'Nuit',
-  clear: 'Dégagé', fog: 'Brouillard', rain: 'Pluie',
+  clear: 'Dégagé', cloudy: 'Nuageux', fog: 'Brouillard', rain: 'Pluie', storm: 'Orage', snow: 'Neige', auto: 'Selon la saison',
+  forest: 'Forêt', beach: 'Plage', mountain: 'Montagne', medieval: 'Ville médiévale', interior: 'Intérieur',
+  spring: 'Printemps', summer: 'Été', autumn: 'Automne', winter: 'Hiver',
   point: 'Ponctuelle', spot: 'Projecteur', directional: 'Directionnelle',
   matte: 'Mat', metal: 'Métal', glossy: 'Brillant', neon: 'Néon',
   box: 'Cube', sphere: 'Sphère', cylinder: 'Cylindre', cone: 'Cône', torus: 'Tore', crate: 'Caisse',
@@ -87,10 +90,11 @@ export const KINDS: Record<NodeKind, KindSpec> = {
     params: [
       { key: 'preset', label: 'Décor', kind: 'select', options: PRESETS },
       { key: 'time', label: 'Heure', kind: 'select', options: TIMES },
-      { key: 'weather', label: 'Météo', kind: 'select', options: WEATHERS }
+      { key: 'weather', label: 'Météo', kind: 'select', options: WEATHERS, hint: '« Selon la saison » : tirage déterministe (graine) pondéré par la saison.' },
+      { key: 'season', label: 'Saison', kind: 'select', options: SEASONS, hint: 'Feuillage, sol, lumière et neige ; fondu sur la durée du nœud.' }
     ],
-    defaults: { preset: 'sf-street', time: 'night', weather: 'rain' },
-    help: 'Décor, heure et météo. Avec une durée, la lumière du ciel et la météo font un fondu.'
+    defaults: { preset: 'sf-street', time: 'night', weather: 'rain', season: 'summer' },
+    help: 'Décor, heure, météo et saison. Avec une durée, la lumière du ciel, la météo et la saison font un fondu.'
   },
   object: {
     kind: 'object', label: 'Objet', glyph: '◆', cat: 'scene', color: '#b18cff', in: true, out: true,
@@ -173,7 +177,7 @@ const fmtV = (v: unknown): string => {
 export function summary(kind: NodeKind, p: Record<string, ParamValue>): string {
   const L = (x: unknown) => LABELS[String(x)] ?? fmtV(x);
   switch (kind) {
-    case 'environment': return `${L(p.preset)} · ${L(p.time)} · ${L(p.weather)}`;
+    case 'environment': return `${L(p.preset)} · ${L(p.time)} · ${L(p.weather)} · ${L(p.season)}`;
     case 'object': return `${L(p.shape)} · ${fmtV(p.pos)}`;
     case 'light': return `${L(p.kind)} · ${fmtV(p.intensity)}`;
     case 'camera': return `${fmtV(p.lens)} mm → ${fmtV(p.look)}`;

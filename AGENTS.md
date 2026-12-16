@@ -1,0 +1,40 @@
+# AGENTS.md
+
+Consignes pour tout agent de code travaillant sur SceneFlow. Voir `README.md` pour la vue d'ensemble.
+
+## Langue
+
+Interface, commentaires, messages de commit et documentation en **français**.
+
+## Commandes
+
+```bash
+npm install
+npm run dev
+npm test         # tests Node ; produit .tmp-test/ (ignoré par git)
+npm run check    # svelte-check : doit rester à 0 erreur, 0 avertissement
+npm run build    # dist/index.html monofichier
+```
+
+Avant tout commit : `npm test`, `npm run check` et `npm run build` doivent passer.
+
+## Architecture
+
+Svelte 5 (runes) + TypeScript + Vite, Svelte Flow pour le graphe, three.js pour le rendu. Le graphe (`Graph`) est compilé en `Timeline` (`src/lib/compile.ts`) ; le rendu (`src/lib/stage.ts`) ne fait que lire la timeline via `evalTrack(t)`. Ne jamais faire dépendre le compilateur du DOM ou de three.js.
+
+## Règles du produit à respecter
+
+- Un seul Start et un seul End ; une entrée et une sortie par nœud.
+- La logique de flux est sur les **liens** (`if:`) ; le **poids** d'un lien est la dose de l'action d'arrivée.
+- Toute boucle a une sortie et tout cycle passe par un nœud Boucle (`src/lib/validate.ts`).
+- Les scripts JS sont **purs et déterministes** (`rand()` seedé, pas d'horloge, pas de réseau).
+- **Gemini Nano ne génère jamais de JavaScript** : il choisit des types de nœuds et des paramètres du catalogue, sous contrainte de JSON Schema (`responseConstraint` passé comme objet, sans `maxLength`).
+- Le mode démo (mots-clés) doit toujours fonctionner sans Nano.
+
+## Conventions
+
+- Branche de travail `feat/...`, `main` reste stable. Commits conventionnels (`feat:`, `fix:`, `test:`, `docs:`, `chore:`), un commit par bloc cohérent.
+- Ne pas pousser ni modifier le remote sans demande explicite de l'utilisateur.
+- Page autonome : aucune dépendance réseau à l'exécution, pas de `alert`/`confirm`/`prompt`, pas de téléchargement automatique (offrir un bouton Copier).
+- Ajouter un type de nœud : le déclarer dans `catalog.ts`, le gérer dans `compile.ts` et `validate.ts`, l'inclure dans les schémas de `dsl.ts`, couvrir par un test.
+- Retirer les crochets de débogage `window.__app` et `window.__stage` avant toute publication.

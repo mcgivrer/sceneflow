@@ -3,6 +3,7 @@
   import { KINDS, LABELS, EASES, DEFAULT_SCRIPT } from '../lib/catalog';
   import type { ParamSpec } from '../lib/catalog';
   import type { ParamValue, Scalar } from '../lib/types';
+  import MaterialEditor from './MaterialEditor.svelte';
 
   const node = $derived(app.node(app.selNode));
   const spec = $derived(node ? KINDS[node.type] : undefined);
@@ -91,6 +92,8 @@
         {:else if p.kind === 'color'}
           <div class="row"><input type="color" value={typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : '#888888'} oninput={(e) => setParam(p.key, e.currentTarget.value)} />
             <input value={show(v as Scalar)} onchange={(e) => setParam(p.key, e.currentTarget.value)} /></div>
+        {:else if p.kind === 'select' && p.key === 'material' && node.type === 'object'}
+          <MaterialEditor value={String(v)} color={typeof node.params.color === 'string' && !node.params.color.startsWith('=') ? node.params.color : undefined} onpick={(id) => setParam('material', id)} />
         {:else if p.kind === 'select'}
           <select value={String(v)} onchange={(e) => setParam(p.key, e.currentTarget.value)}>
             {#each p.options ?? [] as o}<option value={o}>{optLabel(o)}</option>{/each}

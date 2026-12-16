@@ -8,6 +8,7 @@ import { graphToObject, normalizeGraph, autoLayout } from './dsl';
 import { linkId, sccs } from './validate';
 import { newNode } from './nano';
 import { DEFAULT_OPTIONS } from './stage';
+import { setCustomMaterials } from './materials';
 import type { DisplayMode, StageOptions } from './stage';
 
 const KEY = 'sceneflow.v1';
@@ -103,6 +104,7 @@ class App {
 
   constructor() {
     this.load();
+    setCustomMaterials(this.graph.materials);
     this.scheduleCompile(0);
   }
 
@@ -162,6 +164,7 @@ class App {
     this.after(o.structural ?? false, o.compile ?? true);
   }
   private after(structural: boolean, compile: boolean) {
+    setCustomMaterials(this.graph.materials);
     this.ver++;
     if (structural) this.rev++;
     if (compile) this.scheduleCompile();

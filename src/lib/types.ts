@@ -1,3 +1,4 @@
+import type { MaterialDef } from './materials';
 // ─── Modèle du DSL ─────────────────────────────────────────────
 export type NodeKind =
   | 'start' | 'end'
@@ -33,6 +34,7 @@ export interface Graph {
   nodes: NodeDef[];
   links: LinkDef[];
   layout?: Record<string, [number, number]>;
+  materials?: Record<string, MaterialDef>;   // matériaux personnalisés
 }
 
 // ─── Timeline compilée ─────────────────────────────────────────

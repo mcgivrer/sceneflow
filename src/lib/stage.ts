@@ -7,6 +7,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { KeyValue, Timeline } from './types';
 import { evalTrack, isNum, isVec, mulberry32, TIME_PRESETS, WEATHER_PRESETS } from './tracks';
 import { materialDef } from './materials';
+import { makeMaterial } from './matfactory';
 import { cameraLook } from './camera';
 
 export type DisplayMode = 'wire' | 'face' | 'shadow' | 'material' | 'render';
@@ -300,14 +301,7 @@ export class Stage {
 
   // ─── Fabrication des formes ──────────────────────────────────
   private bankMat(id: string, hex: string | number[], emissiveOverride?: number): THREE.MeshPhysicalMaterial {
-    const d = materialDef(id);
-    const m = new THREE.MeshPhysicalMaterial({ roughness: d.roughness, metalness: d.metalness, clearcoat: d.clearcoat ?? 0, clearcoatRoughness: 0.1 });
-    if (typeof hex === 'string') m.color.set(hex); else srgb(m.color, hex);
-    if (d.tint) m.color.set(d.tint);
-    const em = emissiveOverride ?? d.emissive;
-    if (em) { m.userData.emitK = em; m.emissive.copy(m.color); m.emissiveIntensity = em; }
-    if (d.opacity !== undefined) { m.transparent = true; m.opacity = d.opacity; }
-    return m;
+    return makeMaterial(id, hex, emissiveOverride);
   }
 
   private mesh(geo: THREE.BufferGeometry, mat: THREE.Material, opt: { cast?: boolean; recv?: boolean; edges?: boolean } = {}): THREE.Mesh {
@@ -389,7 +383,7 @@ export class Stage {
       default: body(new THREE.BoxGeometry(1, 1, 1), 0.5);
     }
     g.visible = false;
-    return { group: g, tintMeshes: tint, fixedTint: !!def.tint };
+    return { group: g, tintMeshes: tint, fixedTint: !!def.fixed };
   }
 
   // ─── Décors ──────────────────────────────────────────────────

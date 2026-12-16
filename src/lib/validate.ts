@@ -63,7 +63,7 @@ export function validate(g: Graph): Problem[] {
       const vals = Array.isArray(v) ? v : [v];
       for (const x of vals) if (isExpr(x)) { const e = checkExpr(exprBody(x)); if (e) P.push({ level: 'error', msg: `${n.id}.${key} : ${e}`, nodeId: n.id }); }
       const spec = k.params.find((p) => p.key === key);
-      if (spec?.kind === 'select' && typeof v === 'string' && !isExpr(v) && !spec.options!.includes(v))
+      if (spec?.kind === 'select' && typeof v === 'string' && !isExpr(v) && !spec.options!.includes(v) && !(key === 'material' && g.materials?.[v]))
         P.push({ level: 'warn', msg: `${n.id}.${key} : « ${v} » n'est pas dans le catalogue.`, nodeId: n.id });
     }
     if (n.type === 'script') {

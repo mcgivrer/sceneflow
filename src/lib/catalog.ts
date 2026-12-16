@@ -134,7 +134,7 @@ export const KINDS: Record<NodeKind, KindSpec> = {
     kind: 'animate', label: 'Animer', glyph: '➜', cat: 'action', color: '#ff9f5a', in: true, out: true,
     duration: 2, ease: true, doseOn: 'part de l\'animation',
     params: [
-      { key: 'target', label: 'Cible', kind: 'target', hint: 'Id d\'entité ; « lamp » vise toutes les instances lamp#…' },
+      { key: 'target', label: 'Cible', kind: 'target', hint: 'Id d\'entité. « lamp » vise toutes les instances lamp#… ; dans une boucle, l\'instance de l\'itération courante (lamp#i) si elle existe déjà.' },
       vec('move', 'Position', true),
       vec('rotate', 'Rotation (°)', true),
       { key: 'scale', label: 'Échelle', kind: 'number', min: 0, max: 20, step: 0.1, optional: true },

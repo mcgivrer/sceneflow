@@ -133,6 +133,7 @@ export function compile(g: Graph, seed: number = g.seed, opt: CompileOptions = {
   addEntity({ id: 'cam', kind: 'camera', nodeId: '', createdAt: 0, fixed: {} });
   for (const [k, v] of Object.entries(ENV_DEFAULT)) trk('env.' + k).set(0, v);
   for (const [k, v] of Object.entries(CAM_DEFAULT)) trk('cam.' + k).set(0, v);
+  trk('cam.target').set(0, '');
 
   const valueAt = (key: string, t: number) => T.get(key)?.at(t);
   const counters = new Map<string, number>();
@@ -291,6 +292,7 @@ export function compile(g: Graph, seed: number = g.seed, opt: CompileOptions = {
         const pos = vec(P.pos, [0, 1.7, 9])!;
         const lookRaw = P.look;
         let look: number[] | null = null;
+        let lookTarget = '';
         if (Array.isArray(lookRaw)) look = vec(lookRaw, null);
         else {
           const s = str(lookRaw, '').trim();
@@ -298,11 +300,11 @@ export function compile(g: Graph, seed: number = g.seed, opt: CompileOptions = {
           if (parts.length === 3 && parts.every(isFinite)) look = parts;
           else if (s) {
             const tg = resolveTargets(s, ev.tok)[0];
-            const p = tg ? valueAt(tg + '.pos', t0) : undefined;
-            if (isVec(p)) look = p;
+            if (tg && tg !== 'cam' && tg !== 'env') lookTarget = tg;     // piste de cible : suit l'entité (voir camera.ts)
             else warn('warn', `${node.id} : cible de visée « ${s} » introuvable.`, node.id);
           }
         }
+        trk('cam.target').set(t0, lookTarget);
         trk('cam.pos').move(t0, t1, pos, dose, e);
         if (look) trk('cam.look').move(t0, t1, look, dose, e);
         trk('cam.fov').move(t0, t1, lensToFov(num(P.lens, 35)), dose, e);

@@ -87,6 +87,20 @@ class App {
     return out;
   });
 
+  /** Décalage des étiquettes pour les liens qui partagent une source ou une cible (évite les chevauchements). */
+  labelSlots = $derived.by(() => {
+    const bySrc = new Map<string, string[]>(), byDst = new Map<string, string[]>();
+    const out = new Map<string, { dy: number; dx: number }>();
+    this.graph.links.forEach((l, i) => {
+      const id = linkId(l, i);
+      (bySrc.get(l.from) ?? bySrc.set(l.from, []).get(l.from)!).push(id);
+      (byDst.get(l.to) ?? byDst.set(l.to, []).get(l.to)!).push(id);
+    });
+    for (const ids of bySrc.values()) ids.forEach((id, k) => out.set(id, { dy: (k - (ids.length - 1) / 2) * 26, dx: 0 }));
+    for (const ids of byDst.values()) if (ids.length > 1) ids.forEach((id, k) => { const o = out.get(id)!; o.dx = -50 + (k % 2) * 100 * 0.6; o.dy += (k - (ids.length - 1) / 2) * 6; });
+    return out;
+  });
+
   constructor() {
     this.load();
     this.scheduleCompile(0);

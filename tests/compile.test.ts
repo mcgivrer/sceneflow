@@ -93,3 +93,16 @@ test('scénario d\'exemple', () => {
   assert.ok(tl.execs.some((e) => e.nodeId === 'turn') && !tl.execs.some((e) => e.nodeId === 'walk'));
   assert.ok(compile(exampleGraph(), 8).execs.some((e) => e.nodeId === 'walk'));
 });
+
+test('la caméra suit une entité mobile (piste de cible)', async () => {
+  const { cameraLook } = await import('../src/lib/camera');
+  const g = G([N('start', 'start'), N('h', 'object', { shape: 'character', pos: [0, 0, 0], scale: 1, color: '#fff', material: 'matte' }),
+    N('c', 'camera', { pos: [0, 2, 10], look: 'h', lens: 35 }, { duration: 0 }),
+    N('a', 'animate', { target: 'h', move: [10, 0, 0], rotate: null, scale: null, color: null, intensity: null, relative: false }, { duration: 4 }), N('end', 'end')],
+    [{ from: 'start', to: 'h' }, { from: 'h', to: 'c' }, { from: 'c', to: 'a' }, { from: 'a', to: 'end' }]);
+  const tl = compile(g);
+  assert.equal(tl.problems.filter((p) => p.level === 'error').length, 0);
+  assert.ok(Math.abs(cameraLook(tl, 0)[0] - 0) < 1e-6);
+  assert.ok(Math.abs(cameraLook(tl, 2)[0] - 5) < 1e-6);
+  assert.ok(Math.abs(cameraLook(tl, 4)[0] - 10) < 1e-6);
+});

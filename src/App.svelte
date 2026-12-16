@@ -13,6 +13,8 @@
   import ProblemsPanel from './components/ProblemsPanel.svelte';
 
   let big = $state(false);
+  let open = $state({ pal: false, graph: true, vp: true, panel: true, tl: false });
+  const folds = [['pal', 'Palette'], ['graph', 'Graphe'], ['vp', '3D'], ['panel', 'Panneaux'], ['tl', 'Timeline']] as const;
   let nano = $state<NanoState>('absent');
 
   onMount(() => {
@@ -50,13 +52,17 @@
     <button class="big" onclick={() => app.resetExample()} title="Recharger le scénario d'exemple">Exemple</button>
   </header>
 
-  <Palette />
+  <div class="folds" role="group" aria-label="Afficher / replier les panneaux">
+    {#each folds as [k, label]}<button class:on={open[k]} onclick={() => (open[k] = !open[k])} aria-pressed={open[k]}>{open[k] ? '▾' : '▸'} {label}</button>{/each}
+  </div>
 
-  <main class="hud graph"><GraphView /></main>
+  <div class="palw" class:closed={!open.pal}><Palette /></div>
 
-  <div class="right">
-    <Viewport onbig={(v) => (big = v)} />
-    <section class="hud panel">
+  <main class="hud graph" class:closed={!open.graph}><GraphView /></main>
+
+  <div class="right" class:c-vp={!open.vp} class:c-panel={!open.panel}>
+    <div class="vpw" class:closed={!open.vp}><Viewport onbig={(v) => (big = v)} /></div>
+    <section class="hud panel" class:closed={!open.panel}>
       <nav>
         {#each tabs as [k, label]}
           <button class:on={app.tab === k} onclick={() => (app.tab = k)}>
@@ -70,7 +76,7 @@
     </section>
   </div>
 
-  <div class="tl"><TimelineBar /></div>
+  <div class="tl" class:closed={!open.tl}><TimelineBar /></div>
   {#if app.toast}<div class="toast hud" role="status">{app.toast}</div>{/if}
 </div>
 
@@ -82,7 +88,9 @@
   .logo { letter-spacing: .24em; font-weight: 700; color: var(--text); } .logo b { color: var(--accent); }
   .title { max-width: 360px; background: transparent; border-color: transparent; font-weight: 600; } .title:hover { border-color: var(--line2); }
   .grow { flex: 1; } .sv { font-size: 11px; }
-  :global(.app > aside) { grid-area: pal; min-height: 0; }
+  .palw { grid-area: pal; min-height: 0; display: grid; } .palw > :global(aside) { min-height: 0; }
+  .vpw { min-height: 0; display: grid; } .vpw > :global(section) { min-height: 0; }
+  .folds { display: none; }
   .graph { grid-area: graph; min-height: 0; overflow: hidden; }
   .right { grid-area: right; min-height: 0; display: grid; grid-template-rows: minmax(0, 1.05fr) minmax(0, 1fr); gap: 8px; }
   .panel { display: flex; flex-direction: column; min-height: 0; }
@@ -93,8 +101,12 @@
   .toast { position: fixed; bottom: 230px; left: 50%; transform: translateX(-50%); padding: 8px 16px; z-index: 50; color: var(--accent); }
   @media (max-width: 1000px) {
     :global(body) { overflow: auto; }
-    .app { height: auto; grid-template-columns: 1fr; grid-template-rows: none; grid-template-areas: 'top' 'right' 'graph' 'pal' 'tl'; }
-    .graph { height: 70vh; } .right { grid-template-rows: 60vh 70vh; } .tl { height: 260px; }
+    .app { height: auto; min-height: 100%; grid-template-columns: 1fr; grid-template-rows: none; grid-template-areas: 'top' 'folds' 'right' 'graph' 'pal' 'tl'; }
+    .folds { grid-area: folds; display: flex; gap: 6px; overflow-x: auto; } .folds button { min-height: 44px; white-space: nowrap; }
+    .graph { height: 70vh; } .vpw { height: 60vh; } .panel { height: 70vh; } .tl { height: 260px; } .palw { height: auto; }
+    .right { display: flex; flex-direction: column; gap: 8px; }
+    .closed { display: none !important; }
+    .palw :global(.pal) { max-height: 46vh; }
     .top { flex-wrap: wrap; padding: 6px 10px; height: auto; }
   }
 </style>

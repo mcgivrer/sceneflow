@@ -11,7 +11,7 @@
   let { onbig }: { onbig?: (v: boolean) => void } = $props();
 
   onMount(() => {
-    try { stage = new Stage(host); (window as unknown as { __stage: Stage }).__stage = stage; }
+    try { stage = new Stage(host); if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) (window as unknown as { __stage: Stage }).__stage = stage; }
     catch (e) { failed = (e as Error).message || 'WebGL indisponible'; }
     return () => stage?.dispose();
   });
@@ -46,6 +46,11 @@
       {#each optList as [k, label]}
         <label><input type="checkbox" bind:checked={app.opts[k]} /> {label}</label>
       {/each}
+      <label>Ombres des lampes ponctuelles
+        <select bind:value={app.opts.pointShadows}>{#each [0, 1, 2, 4] as n}<option value={n}>{n === 0 ? 'aucune' : n + ' lampe' + (n > 1 ? 's' : '')}</option>{/each}</select></label>
+      <label>Résolution des ombres
+        <select bind:value={app.opts.shadowRes}>{#each [256, 512, 1024] as n}<option value={n}>{n} px</option>{/each}</select></label>
+      <p class="dim">Coût : chaque lampe à ombre = 6 rendus de scène par image (cube shadow map) ; commencer à 2 lampes / 512 px.</p>
       <p class="dim">Trait/Face ignorent ces options ; Ombre force les ombres ; Matériau et Rendu les respectent (bloom : Rendu seulement).</p>
     </div>
   {/if}
@@ -60,7 +65,8 @@
   .seg { display: flex; } .seg button { border-radius: 0; background: rgba(8, 13, 19, .8); } .seg button + button { margin-left: -1px; }
   .r { display: flex; gap: 6px; } .r button { background: rgba(8, 13, 19, .8); }
   .opts { position: absolute; top: 50px; right: 8px; padding: 10px 12px; display: grid; gap: 8px; width: 270px; z-index: 3; }
-  .opts label { display: flex; gap: 8px; align-items: center; min-height: 28px; }
+  .opts label { display: flex; gap: 8px; align-items: center; min-height: 28px; flex-wrap: wrap; }
+  .opts select { width: auto; flex: 1; }
   .opts p { margin: 0; font-size: 11px; }
   .tc { position: absolute; left: 10px; bottom: 8px; font-size: 11px; color: var(--accent); background: rgba(5, 8, 12, .6); padding: 1px 6px; }
   .fail { position: absolute; inset: 0; display: grid; place-items: center; color: var(--err); padding: 20px; text-align: center; }

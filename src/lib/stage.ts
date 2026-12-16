@@ -7,10 +7,13 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { KeyValue, Timeline } from './types';
 import { evalTrack, isNum, isVec, mulberry32, TIME_PRESETS, WEATHER_PRESETS } from './tracks';
 import { materialDef } from './materials';
+import { cameraLook } from './camera';
 
 export type DisplayMode = 'wire' | 'face' | 'shadow' | 'material' | 'render';
-export interface StageOptions { shadows: boolean; softShadows: boolean; envLighting: boolean; bloom: boolean; }
-export const DEFAULT_OPTIONS: StageOptions = { shadows: true, softShadows: true, envLighting: true, bloom: true };
+/** pointShadows : nombre max de lampes ponctuelles qui projettent des ombres (cube shadow map = 6 rendus de scène par lampe et par image).
+ *  shadowRes : résolution (px) d'une face de cube. Coût approximatif : pointShadows × 6 passes de scène à shadowRes². */
+export interface StageOptions { shadows: boolean; softShadows: boolean; envLighting: boolean; bloom: boolean; pointShadows: number; shadowRes: number; }
+export const DEFAULT_OPTIONS: StageOptions = { shadows: true, softShadows: true, envLighting: true, bloom: true, pointShadows: 2, shadowRes: 512 };
 export const MODES: { id: DisplayMode; label: string; hint: string }[] = [
   { id: 'wire', label: 'Trait', hint: 'Fil de fer' },
   { id: 'face', label: 'Face', hint: 'Faces unies et arêtes' },
@@ -218,6 +221,7 @@ export class Stage {
     this.scene.background = m === 'wire' ? new THREE.Color(0x05090d) : m === 'face' ? new THREE.Color(0x0f141b) : m === 'shadow' ? new THREE.Color(0x1b1f26) : null;
     this.renderer.shadowMap.enabled = this.shadowsOn;
     this.sun.castShadow = this.shadowsOn;
+    this.refreshPointShadows();
     this.scene.traverse((ob) => {
       const me = ob as THREE.Mesh;
       if (me.isMesh && me.userData.mats) {
@@ -245,6 +249,7 @@ export class Stage {
         const group = new THREE.Group();
         const kind = String(def.fixed.kind);
         const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }));
+        bulb.castShadow = false; bulb.receiveShadow = false;
         group.add(bulb);
         let light: THREE.Light; let target: THREE.Object3D | undefined;
         if (kind === 'spot') { const s = new THREE.SpotLight(0xffffff, 1, 0, 0.6, 0.5, 2); s.castShadow = false; target = s.target; light = s; }
@@ -255,7 +260,32 @@ export class Stage {
         this.ents.set(def.id, { id: def.id, kind: 'light', group, light, bulb, target, tintMeshes: [], fixedTint: false, createdAt: def.createdAt });
       }
     }
+    this.rankShadowLights();
     this.applyMode();
+  }
+
+  private shadowRank: string[] = [];
+  /** Les N lampes ponctuelles les plus fortes de la timeline (choix figé : pas de recompilation de shaders en lecture). */
+  private rankShadowLights() {
+    const peaks: [string, number][] = [];
+    for (const e of this.ents.values()) {
+      if (!(e.light instanceof THREE.PointLight)) continue;
+      let m = 0;
+      for (const k of this.tl?.tracks[`${e.id}.intensity`] ?? []) if (isNum(k.v)) m = Math.max(m, k.v);
+      peaks.push([e.id, m]);
+    }
+    this.shadowRank = peaks.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map((x) => x[0]);
+  }
+  private refreshPointShadows() {
+    const budget = this.shadowsOn ? this.opts.pointShadows : 0;
+    for (const e of this.ents.values()) {
+      if (!(e.light instanceof THREE.PointLight)) continue;
+      const on = this.shadowRank.indexOf(e.id) >= 0 && this.shadowRank.indexOf(e.id) < budget;
+      const sh = e.light.shadow;
+      if (sh.mapSize.x !== this.opts.shadowRes) { sh.mapSize.set(this.opts.shadowRes, this.opts.shadowRes); sh.map?.dispose(); sh.map = null; }
+      sh.bias = -0.002; sh.normalBias = 0.04; sh.camera.near = 0.2; sh.camera.far = 40;
+      e.light.castShadow = on;
+    }
   }
 
   private disposeGroup(g: THREE.Object3D) {
@@ -430,7 +460,7 @@ export class Stage {
   private frame() {
     const t0 = performance.now();
     this.apply();
-    this.rainMat.uniforms.uTime.value = performance.now() / 1000;
+    this.rainMat.uniforms.uTime.value = this.t;
     this.composer.render();
     const dt = performance.now() - t0;
     this.fps = this.fps * 0.9 + (1000 / Math.max(1, dt)) * 0.1;
@@ -490,7 +520,7 @@ export class Stage {
 
     // caméra
     const cp = col(evalTrack(tl?.tracks['cam.pos'], t), [0, 1.7, 9]);
-    const cl = col(evalTrack(tl?.tracks['cam.look'], t), [0, 1.2, 0]);
+    const cl = cameraLook(tl, t);
     this.camera.position.set(cp[0], cp[1], cp[2]);
     this.camera.lookAt(cl[0], cl[1], cl[2]);
     const fov = num(evalTrack(tl?.tracks['cam.fov'], t), 38);
@@ -519,7 +549,7 @@ export class Stage {
         if (!live) { e.group.visible = false; continue; }
         const pp = p as number[];
         l.position.set(pp[0], pp[1], pp[2]); e.group.position.copy(l.position);
-        srgb(l.color, c);
+        srgb(l.color, this.mode === 'shadow' ? [1, 1, 1] : c);
         const k = l instanceof THREE.SpotLight ? SPOT_SCALE : l instanceof THREE.DirectionalLight ? 1 : LIGHT_SCALE;
         l.intensity = inten * k;
         if (e.target && isVec(a)) e.target.position.set(a[0], a[1], a[2]);

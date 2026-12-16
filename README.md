@@ -69,3 +69,7 @@ Les lumières ponctuelles ne projettent pas d'ombre ; la mise en page mobile est
 ## Feuille de route
 
 Phase 2 : éditeur 3D d'objets (points, arêtes, faces), sculpt, éditeur de matériaux avec banque d'environ 50 matériaux, environnements prédéfinis avec météo et saisons.
+
+## Licence
+
+[Apache License 2.0](LICENSE) — © 2026 Frédéric Delorme.

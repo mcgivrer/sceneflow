@@ -45,6 +45,7 @@ export function graphToYaml(g: Graph): string {
       if (YAML.isSeq(parent)) node.flow = true;                            // un lien par ligne
       else if (path.some((p) => YAML.isPair(p) && YAML.isScalar(p.key) && p.key.value === 'layout')) node.flow = true;
     },
+    Scalar(_k, sc) { if (typeof sc.value === 'string' && sc.value.trim().startsWith('=') && !sc.value.includes('\n')) sc.type = 'QUOTE_DOUBLE'; },
     Pair(_k, pair) {
       if (YAML.isScalar(pair.key) && pair.key.value === 'code' && YAML.isScalar(pair.value) && typeof pair.value.value === 'string' && pair.value.value.includes('\n'))
         pair.value.type = 'BLOCK_LITERAL';

@@ -1,0 +1,186 @@
+import type { NodeKind, ParamValue } from './types';
+
+export type ParamKind = 'number' | 'vec3' | 'color' | 'select' | 'text' | 'bool' | 'target';
+export interface ParamSpec {
+  key: string;
+  label: string;
+  kind: ParamKind;
+  options?: string[];
+  min?: number; max?: number; step?: number;
+  optional?: boolean;   // null = « inchangé »
+  hint?: string;
+}
+export type Category = 'flux' | 'scene' | 'action';
+export interface KindSpec {
+  kind: NodeKind;
+  label: string;
+  glyph: string;
+  cat: Category;
+  color: string;
+  in: boolean;
+  out: boolean;
+  duration: number | null;   // null = pas de durée
+  ease?: boolean;
+  doseOn: string;            // ce que le poids d'un lien entrant dose
+  params: ParamSpec[];
+  defaults: Record<string, ParamValue>;
+  help: string;
+}
+
+export const SHAPES = ['box', 'sphere', 'cylinder', 'cone', 'torus', 'crate', 'character', 'building', 'lamppost', 'sign', 'ship'];
+export const MATERIALS = ['matte', 'metal', 'glossy', 'neon'];
+export const PRESETS = ['studio', 'sf-street', 'plaza', 'desert'];
+export const TIMES = ['dawn', 'day', 'dusk', 'night'];
+export const WEATHERS = ['clear', 'fog', 'rain'];
+export const LIGHT_KINDS = ['point', 'spot', 'directional'];
+export const EASES = ['linear', 'in', 'out', 'inOut'];
+
+export const LABELS: Record<string, string> = {
+  studio: 'Studio', 'sf-street': 'Ruelle SF', plaza: 'Esplanade', desert: 'Désert',
+  dawn: 'Aube', day: 'Jour', dusk: 'Crépuscule', night: 'Nuit',
+  clear: 'Dégagé', fog: 'Brouillard', rain: 'Pluie',
+  point: 'Ponctuelle', spot: 'Projecteur', directional: 'Directionnelle',
+  matte: 'Mat', metal: 'Métal', glossy: 'Brillant', neon: 'Néon',
+  box: 'Cube', sphere: 'Sphère', cylinder: 'Cylindre', cone: 'Cône', torus: 'Tore', crate: 'Caisse',
+  character: 'Personnage', building: 'Immeuble', lamppost: 'Lampadaire', sign: 'Enseigne', ship: 'Vaisseau',
+  linear: 'Linéaire', in: 'Accélère', out: 'Ralentit', inOut: 'Doux'
+};
+
+export const DEFAULT_SCRIPT = `// Fonction pure, cuite à la compilation (30 échantillons/s)
+// t : temps local (s) · d : durée · i : itération de boucle
+// rand() : aléatoire seedé · ctx.seed, ctx.target
+// Retourne { propriété: valeur } pour la cible,
+// ou { "entité.propriété": valeur } pour une autre entité.
+return { intensity: 2.5 + Math.sin(t * 28) * 1.5 * rand() };`;
+
+const vec = (key: string, label: string, optional = false, hint?: string): ParamSpec =>
+  ({ key, label, kind: 'vec3', step: 0.1, optional, hint });
+
+export const KINDS: Record<NodeKind, KindSpec> = {
+  start: {
+    kind: 'start', label: 'Start', glyph: '▶', cat: 'flux', color: '#5ee6a8', in: false, out: true,
+    duration: null, doseOn: '—', params: [], defaults: {},
+    help: 'Point d\'entrée unique du scénario (t = 0).'
+  },
+  end: {
+    kind: 'end', label: 'End', glyph: '■', cat: 'flux', color: '#ff6b7a', in: true, out: false,
+    duration: null, doseOn: '—', params: [], defaults: {},
+    help: 'Fin unique. Chaque branche qui l\'atteint s\'arrête ; le scénario dure jusqu\'à la dernière.'
+  },
+  loop: {
+    kind: 'loop', label: 'Boucle', glyph: '↻', cat: 'flux', color: '#5ee6d0', in: true, out: true,
+    duration: null, doseOn: '—',
+    params: [{ key: 'count', label: 'Itérations', kind: 'number', min: 0, max: 200, step: 1, hint: 'Expose i (0…) et done aux conditions et expressions.' }],
+    defaults: { count: 3 },
+    help: 'Compte ses passages : i = 0, 1, 2… Ses liens sortants utilisent les conditions !done (corps) et done (sortie).'
+  },
+  wait: {
+    kind: 'wait', label: 'Attente', glyph: '⏱', cat: 'flux', color: '#8fb3c9', in: true, out: true,
+    duration: 1, doseOn: 'durée', params: [], defaults: {},
+    help: 'Laisse passer le temps. Le poids entrant multiplie la durée.'
+  },
+  environment: {
+    kind: 'environment', label: 'Environnement', glyph: '◐', cat: 'scene', color: '#7aa8ff', in: true, out: true,
+    duration: 0, ease: true, doseOn: 'part de la transition',
+    params: [
+      { key: 'preset', label: 'Décor', kind: 'select', options: PRESETS },
+      { key: 'time', label: 'Heure', kind: 'select', options: TIMES },
+      { key: 'weather', label: 'Météo', kind: 'select', options: WEATHERS }
+    ],
+    defaults: { preset: 'sf-street', time: 'night', weather: 'rain' },
+    help: 'Décor, heure et météo. Avec une durée, la lumière du ciel et la météo font un fondu.'
+  },
+  object: {
+    kind: 'object', label: 'Objet', glyph: '◆', cat: 'scene', color: '#b18cff', in: true, out: true,
+    duration: 0, ease: true, doseOn: 'échelle',
+    params: [
+      { key: 'shape', label: 'Forme', kind: 'select', options: SHAPES },
+      vec('pos', 'Position', false, 'Chaque composante accepte une expression : "= -6 + i*2.4"'),
+      vec('rot', 'Rotation (°)'),
+      { key: 'scale', label: 'Échelle', kind: 'number', min: 0, max: 20, step: 0.1 },
+      { key: 'color', label: 'Couleur', kind: 'color' },
+      { key: 'material', label: 'Matériau', kind: 'select', options: MATERIALS }
+    ],
+    defaults: { shape: 'box', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, color: '#8a95a5', material: 'matte' },
+    help: 'Crée un objet. Dans une boucle, chaque passage crée une instance id#0, id#1… Une durée fait apparaître l\'objet en grandissant.'
+  },
+  light: {
+    kind: 'light', label: 'Lumière', glyph: '✦', cat: 'scene', color: '#ffd166', in: true, out: true,
+    duration: 0, ease: true, doseOn: 'intensité',
+    params: [
+      { key: 'kind', label: 'Type', kind: 'select', options: LIGHT_KINDS },
+      vec('pos', 'Position'),
+      vec('aim', 'Vise', false, 'Pour projecteur et directionnelle'),
+      { key: 'color', label: 'Couleur', kind: 'color' },
+      { key: 'intensity', label: 'Intensité', kind: 'number', min: 0, max: 200, step: 0.1 }
+    ],
+    defaults: { kind: 'point', pos: [0, 3, 0], aim: [0, 0, 0], color: '#ffc27a', intensity: 6 },
+    help: 'Crée une lumière. Une durée la fait monter progressivement.'
+  },
+  camera: {
+    kind: 'camera', label: 'Caméra', glyph: '◎', cat: 'scene', color: '#4fd1ff', in: true, out: true,
+    duration: 0, ease: true, doseOn: 'part du mouvement (mélange)',
+    params: [
+      vec('pos', 'Position'),
+      { key: 'look', label: 'Regarde', kind: 'target', hint: 'Identifiant d\'entité (hero) ou coordonnées "0,1,0"' },
+      { key: 'lens', label: 'Focale (mm)', kind: 'number', min: 10, max: 200, step: 1 }
+    ],
+    defaults: { pos: [0, 1.7, 9], look: '0,1.2,0', lens: 35 },
+    help: 'Un plan. Durée 0 = coupe franche, sinon mouvement de caméra. Deux branches qui démarrent ensemble mélangent leurs mouvements selon leurs poids.'
+  },
+  animate: {
+    kind: 'animate', label: 'Animer', glyph: '➜', cat: 'action', color: '#ff9f5a', in: true, out: true,
+    duration: 2, ease: true, doseOn: 'part de l\'animation',
+    params: [
+      { key: 'target', label: 'Cible', kind: 'target', hint: 'Id d\'entité ; « lamp » vise toutes les instances lamp#…' },
+      vec('move', 'Position', true),
+      vec('rotate', 'Rotation (°)', true),
+      { key: 'scale', label: 'Échelle', kind: 'number', min: 0, max: 20, step: 0.1, optional: true },
+      { key: 'color', label: 'Couleur', kind: 'color', optional: true },
+      { key: 'intensity', label: 'Intensité', kind: 'number', min: 0, max: 200, step: 0.1, optional: true },
+      { key: 'relative', label: 'Position relative', kind: 'bool' }
+    ],
+    defaults: { target: '', move: null, rotate: null, scale: null, color: null, intensity: null, relative: false },
+    help: 'Anime une entité existante vers de nouvelles valeurs. Les champs vides restent inchangés.'
+  },
+  script: {
+    kind: 'script', label: 'Script JS', glyph: '{}', cat: 'action', color: '#c6f26e', in: true, out: true,
+    duration: 2, doseOn: 'mélange avec la valeur courante',
+    params: [{ key: 'target', label: 'Cible', kind: 'target' }],
+    defaults: { target: '' },
+    help: 'Fonction JS pure (t, d, i, rand, ctx) exécutée dans un Web Worker à la compilation ; le résultat devient des courbes.'
+  }
+};
+
+export const PALETTE: { cat: Category; title: string; kinds: NodeKind[] }[] = [
+  { cat: 'flux', title: 'Flux', kinds: ['loop', 'wait'] },
+  { cat: 'scene', title: 'Scène', kinds: ['environment', 'object', 'light', 'camera'] },
+  { cat: 'action', title: 'Action', kinds: ['animate', 'script'] }
+];
+
+export const lensToFov = (mm: number) => (2 * Math.atan(12 / Math.max(1, mm)) * 180) / Math.PI;
+
+const fmtV = (v: unknown): string => {
+  if (v === null || v === undefined || v === '') return '—';
+  if (Array.isArray(v)) return v.map(fmtV).join(' ');
+  if (typeof v === 'number') return String(+v.toFixed(2));
+  return String(v);
+};
+
+/** Ligne de résumé affichée sur la carte du nœud. */
+export function summary(kind: NodeKind, p: Record<string, ParamValue>): string {
+  const L = (x: unknown) => LABELS[String(x)] ?? fmtV(x);
+  switch (kind) {
+    case 'environment': return `${L(p.preset)} · ${L(p.time)} · ${L(p.weather)}`;
+    case 'object': return `${L(p.shape)} · ${fmtV(p.pos)}`;
+    case 'light': return `${L(p.kind)} · ${fmtV(p.intensity)}`;
+    case 'camera': return `${fmtV(p.lens)} mm → ${fmtV(p.look)}`;
+    case 'animate': {
+      const parts = ['move', 'rotate', 'scale', 'color', 'intensity'].filter((k) => p[k] !== null && p[k] !== undefined && p[k] !== '');
+      return `${fmtV(p.target) || '?'} : ${parts.join(', ') || 'rien'}`;
+    }
+    case 'script': return `cible ${fmtV(p.target)}`;
+    case 'loop': return `× ${fmtV(p.count)}`;
+    default: return '';
+  }
+}

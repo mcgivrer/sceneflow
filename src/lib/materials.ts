@@ -15,7 +15,7 @@ export const MATERIAL_BANK: MaterialDef[] = [
   { id: 'matte', label: 'Mat', roughness: 0.92, metalness: 0 },
   { id: 'metal', label: 'Métal', roughness: 0.32, metalness: 1 },
   { id: 'glossy', label: 'Brillant', roughness: 0.12, metalness: 0.05, clearcoat: 1 },
-  { id: 'neon', label: 'Néon', roughness: 0.4, metalness: 0, emissive: 1.6 },
+  { id: 'neon', label: 'Néon', roughness: 0.4, metalness: 0, emissive: 0.9 },
   { id: 'concrete', label: 'Béton', roughness: 0.97, metalness: 0, tint: '#7d8087' },
   { id: 'asphalt', label: 'Asphalte', roughness: 0.85, metalness: 0.05, tint: '#25282d' },
   { id: 'brushed', label: 'Acier brossé', roughness: 0.5, metalness: 0.9 },

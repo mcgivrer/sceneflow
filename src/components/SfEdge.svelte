@@ -6,10 +6,10 @@
     { id: string; sourceX: number; sourceY: number; targetX: number; targetY: number; sourcePosition: any; targetPosition: any; markerEnd?: string; selected?: boolean } = $props();
 
   const l = $derived(app.link(id));
-  const back = $derived(sourceX > targetX - 24);
+  const back = $derived(app.backLinks.has(id));
   const geo = $derived.by(() => {
     if (!back) { const [p, lx, ly] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition }); return { p, lx, ly }; }
-    const dy = Math.max(sourceY, targetY) + 120;
+    const dy = Math.max(sourceY, targetY) + 70;
     return { p: `M${sourceX},${sourceY} C${sourceX + 100},${dy} ${targetX - 100},${dy} ${targetX},${targetY}`, lx: (sourceX + targetX) / 2, ly: (sourceY + targetY + 6 * dy) / 8 };
   });
   const times = $derived(app.tl?.linkTimes[id] ?? []);

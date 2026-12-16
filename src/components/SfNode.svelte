@@ -35,7 +35,7 @@
 {/if}
 
 <style>
-  .sfn { width: 200px; background: rgba(10, 16, 23, .94); border: 1px solid color-mix(in srgb, var(--c) 55%, #000); border-left: 4px solid var(--c); border-radius: 4px; padding: 7px 10px 8px; font-family: var(--mono); color: var(--text); box-shadow: 0 0 0 0 transparent; transition: opacity .15s, box-shadow .15s; }
+  .sfn { width: 190px; background: rgba(10, 16, 23, .94); border: 1px solid color-mix(in srgb, var(--c) 55%, #000); border-left: 4px solid var(--c); border-radius: 4px; padding: 7px 10px 8px; font-family: var(--mono); color: var(--text); box-shadow: 0 0 0 0 transparent; transition: opacity .15s, box-shadow .15s; }
   .sfn.sel { box-shadow: 0 0 0 2px var(--c), 0 0 18px color-mix(in srgb, var(--c) 55%, transparent); }
   .sfn.rv[data-state='wait'] { opacity: .6; }
   .sfn.rv[data-state='run'] { box-shadow: 0 0 14px color-mix(in srgb, var(--c) 70%, transparent); border-color: var(--c); }

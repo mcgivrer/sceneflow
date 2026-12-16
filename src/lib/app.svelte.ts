@@ -5,7 +5,7 @@ import { exampleGraph } from './example';
 import { compileAsync } from './compileClient';
 import type { CompileMode } from './compileClient';
 import { graphToObject, normalizeGraph, autoLayout } from './dsl';
-import { linkId } from './validate';
+import { linkId, sccs } from './validate';
 import { newNode } from './nano';
 import { DEFAULT_OPTIONS } from './stage';
 import type { DisplayMode, StageOptions } from './stage';
@@ -13,6 +13,12 @@ import type { DisplayMode, StageOptions } from './stage';
 const KEY = 'sceneflow.v1';
 export type Tab = 'inspect' | 'dsl' | 'intent' | 'problems';
 export type NodeState = 'wait' | 'run' | 'done';
+
+function sccSize(comp: Map<string, number>, id: string) {
+  let n = 0; const c = comp.get(id);
+  for (const v of comp.values()) if (v === c) n++;
+  return n;
+}
 
 class App {
   graph = $state<Graph>(exampleGraph());
@@ -69,6 +75,18 @@ class App {
     return m;
   });
 
+  /** Liens de retour de boucle (dans un cycle, vers un nœud Boucle) : tracés sous le graphe. */
+  backLinks = $derived.by(() => {
+    const comp = new Map<string, number>();
+    sccs(this.graph).forEach((c, i) => c.forEach((id) => comp.set(id, i)));
+    const out = new Set<string>();
+    this.graph.links.forEach((l, i) => {
+      const to = this.graph.nodes.find((n) => n.id === l.to);
+      if (to?.type === 'loop' && comp.get(l.from) === comp.get(l.to) && (l.from !== l.to ? sccSize(comp, l.from) > 1 : true)) out.add(linkId(l, i));
+    });
+    return out;
+  });
+
   constructor() {
     this.load();
     this.scheduleCompile(0);
@@ -111,7 +129,11 @@ class App {
   private snap() { return JSON.stringify(graphToObject(this.graph)); }
   private restore(s: string) {
     const r = normalizeGraph(JSON.parse(s));
-    if (r.graph) { autoLayout(r.graph); this.graph = r.graph; }
+    if (r.graph) {
+      autoLayout(r.graph); this.graph = r.graph;
+      if (this.selNode && !r.graph.nodes.some((n) => n.id === this.selNode)) this.selNode = null;
+      this.selLink = null;
+    }
   }
   /** Modifie le graphe avec historique (les saisies répétées d'une même clé sont regroupées). */
   mutate(fn: () => void, o: { structural?: boolean; key?: string; compile?: boolean } = {}) {

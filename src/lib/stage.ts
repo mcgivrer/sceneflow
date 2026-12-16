@@ -19,7 +19,7 @@ export const MODES: { id: DisplayMode; label: string; hint: string }[] = [
   { id: 'render', label: 'Rendu', hint: 'Ciel, brouillard, pluie, bloom' }
 ];
 
-const LIGHT_SCALE = 14, SPOT_SCALE = 30;
+const LIGHT_SCALE = 3.2, SPOT_SCALE = 8;
 type MatVariants = { render: THREE.Material; wire?: THREE.Material; face?: THREE.Material; clay?: THREE.Material };
 
 const SKY_VERT = `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
@@ -84,7 +84,7 @@ export class Stage {
   private t = 0;
   mode: DisplayMode = 'render';
   opts: StageOptions = { ...DEFAULT_OPTIONS };
-  private shadowType: number = THREE.PCFSoftShadowMap;
+  private shadowType: number = THREE.PCFShadowMap;
   onFrame?: (ms: number) => void;
   fps = 0;
 
@@ -93,7 +93,7 @@ export class Stage {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     host.appendChild(this.renderer.domElement);
     this.renderer.domElement.style.cssText = 'display:block;width:100%;height:100%';
 
@@ -165,7 +165,7 @@ export class Stage {
     const rt = new THREE.WebGLRenderTarget(this.w, this.h, { type: THREE.HalfFloatType, samples: 4 });
     this.composer = new EffectComposer(this.renderer, rt);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(this.w, this.h), 0.55, 0.7, 0.9);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(this.w, this.h), 0.32, 0.5, 1.0);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
   }
@@ -184,7 +184,7 @@ export class Stage {
     const prevSoft = this.opts.softShadows;
     this.opts = { ...this.opts, ...o };
     if (prevSoft !== this.opts.softShadows) {
-      this.renderer.shadowMap.type = this.opts.softShadows ? THREE.PCFSoftShadowMap : THREE.BasicShadowMap;
+      this.renderer.shadowMap.type = this.opts.softShadows ? THREE.PCFShadowMap : THREE.BasicShadowMap;
       this.scene.traverse((ob) => { const m = (ob as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; });
     }
     this.applyMode();
@@ -329,7 +329,7 @@ export class Stage {
         const rr = mulberry32(7); let k = 0; const c = new THREE.Color(); const mt = new THREE.Matrix4();
         for (let r = 0; r < 11; r++) for (let q = 0; q < 5; q++) {
           mt.setPosition(-1.04 + q * 0.52, 0.8 + r * 0.55, 1.31); win.setMatrixAt(k, mt);
-          win.setColorAt(k, c.setRGB(rr() < 0.45 ? 1.4 : 0.05, rr() < 0.45 ? 1.1 : 0.06, 0.6 + rr() * 0.3)); k++;
+          win.setColorAt(k, c.setRGB(rr() < 0.45 ? 1.1 : 0.05, rr() < 0.45 ? 0.9 : 0.06, 0.5 + rr() * 0.3)); k++;
         }
         win.userData.mats = { render: win.material } as MatVariants; g.add(win);
         break;
@@ -385,19 +385,19 @@ export class Stage {
       for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) {
         mt.setPosition(x - w / 2 + 0.6 + q * 0.9, y0 + 1 + r * 1.1, z); inst.setMatrixAt(k, mt);
         const lit = rr() < density; const warm = rr() < 0.6;
-        inst.setColorAt(k, lit ? (warm ? c.setRGB(1.8, 1.2, 0.55) : c.setRGB(0.5, 1.1, 1.7)) : c.setRGB(0.03, 0.04, 0.06)); k++;
+        inst.setColorAt(k, lit ? (warm ? c.setRGB(1.3, 0.85, 0.4) : c.setRGB(0.35, 0.8, 1.2)) : c.setRGB(0.03, 0.04, 0.06)); k++;
       }
       inst.userData.mats = { render: inst.material } as MatVariants; this.decor.add(inst);
     };
     if (preset === 'sf-street') {
       ground(0x1b1e24);
-      box(120, 0.12, 5, 0, 0.06, -4.2, 0x2a2e36, 0.8);          // trottoir
+      box(120, 0.12, 9.8, 0, 0.06, -7.1, 0x2a2e36, 0.8);          // trottoir
       let x = -46;
       while (x < 46) {
         const w = 5 + rr() * 4, h = 10 + rr() * 16;
-        box(w, h, 7, x + w / 2, h / 2, -10.5, 0x1d2230 + ((rr() * 6) | 0) * 0x010101);
-        windows(w, h - 2, x + w / 2, 0.5, -6.98, 0.45);
-        if (rr() < 0.4) { const neon = this.mesh(new THREE.BoxGeometry(0.15, 2 + rr() * 3, 0.15), new THREE.MeshStandardMaterial({ color: 0x000000, emissive: rr() < 0.5 ? 0xff3fa4 : 0x35e0ff, emissiveIntensity: 3 }), { cast: false, edges: false }); neon.position.set(x + w - 0.3, 5 + rr() * 6, -6.8); this.decor.add(neon); }
+        box(w, h, 7, x + w / 2, h / 2, -15.5, 0x1d2230 + ((rr() * 6) | 0) * 0x010101);
+        windows(w, h - 2, x + w / 2, 0.5, -11.98, 0.45);
+        if (rr() < 0.4) { const neon = this.mesh(new THREE.BoxGeometry(0.15, 2 + rr() * 3, 0.15), new THREE.MeshStandardMaterial({ color: 0x000000, emissive: rr() < 0.5 ? 0xff3fa4 : 0x35e0ff, emissiveIntensity: 3 }), { cast: false, edges: false }); neon.position.set(x + w - 0.3, 5 + rr() * 6, -11.8); this.decor.add(neon); }
         x += w + 0.6;
       }
       for (const s of [-1, 1]) for (let z = -2; z < 14; z += 8) {
@@ -451,7 +451,7 @@ export class Stage {
     const fog = num(ev('fog'), wd.fog), rain = num(ev('rain'), 0), wet = num(ev('wet'), 0);
     const exposure = num(ev('exposure'), 1);
     let sunC = sunCol;
-    if (this.mode === 'shadow') { sunInt = Math.max(sunInt, 2.6); amb = 0.28; sunC = [1, 1, 1]; }
+    if (this.mode === 'shadow') { sunInt = Math.max(sunInt, 3.2); amb = 0.18; sunC = [1, 1, 1]; }
     if (this.mode === 'wire' || this.mode === 'face') { amb = 1; }
 
     for (const m of [this.skyMat, this.skyMat2]) {
@@ -497,7 +497,7 @@ export class Stage {
     if (Math.abs(this.camera.fov - fov) > 1e-3) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
 
     this.bloomPass.enabled = this.bloomOn;
-    this.bloomPass.strength = 0.5 + wet * 0.15;
+    this.bloomPass.strength = 0.28 + wet * 0.12;
 
     // entités
     for (const e of this.ents.values()) {
@@ -525,8 +525,8 @@ export class Stage {
         if (e.target && isVec(a)) e.target.position.set(a[0], a[1], a[2]);
         e.group.visible = this.mode !== 'wire' && inten > 0.05;
         const bm = e.bulb!.material as THREE.MeshBasicMaterial;
-        srgb(bm.color, c); bm.color.multiplyScalar(Math.min(4, 0.6 + inten * 0.35));
-        e.bulb!.scale.setScalar(0.7 + Math.min(1, inten / 8) * 0.6);
+        srgb(bm.color, c); bm.color.multiplyScalar(Math.min(3, 0.5 + inten * 0.25));
+        e.bulb!.scale.setScalar(0.5 + Math.min(1, inten / 8) * 0.4);
       }
     }
   }

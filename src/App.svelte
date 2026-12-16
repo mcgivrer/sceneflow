@@ -75,9 +75,9 @@
 </div>
 
 <style>
-  .app { height: 100%; display: grid; gap: 8px; padding: 8px; grid-template-columns: 200px minmax(0, 1fr) 450px; grid-template-rows: 54px minmax(0, 1fr) 210px;
+  .app { height: 100%; display: grid; gap: 8px; padding: 8px; grid-template-columns: 180px minmax(0, 1fr) 430px; grid-template-rows: 54px minmax(0, 1fr) 210px;
     grid-template-areas: 'top top top' 'pal graph right' 'tl tl tl'; }
-  .app.big { grid-template-columns: 200px minmax(0, 1fr) 62vw; }
+  .app.big { grid-template-columns: 180px minmax(0, 1fr) 62vw; }
   .top { grid-area: top; display: flex; align-items: center; gap: 10px; padding: 0 12px; }
   .logo { letter-spacing: .24em; font-weight: 700; color: var(--text); } .logo b { color: var(--accent); }
   .title { max-width: 360px; background: transparent; border-color: transparent; font-weight: 600; } .title:hover { border-color: var(--line2); }

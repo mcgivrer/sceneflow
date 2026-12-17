@@ -164,6 +164,7 @@ export const PALETTE: { cat: Category; title: string; kinds: NodeKind[] }[] = [
   { cat: 'action', title: 'Action', kinds: ['animate', 'script'] }
 ];
 
+export const fovToLens = (fov: number) => 12 / Math.tan((fov * Math.PI) / 360);
 export const lensToFov = (mm: number) => (2 * Math.atan(12 / Math.max(1, mm)) * 180) / Math.PI;
 
 const fmtV = (v: unknown): string => {

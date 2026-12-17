@@ -73,6 +73,16 @@ Gemini Nano nécessite un Chrome récent (API Prompt, desktop), environ 22 Go d'
 
 Chaque lampe ponctuelle qui projette une ombre exige une cube shadow map : **6 rendus de la scène par image**, à la résolution choisie (256, 512 ou 1024 px par face). Le budget (0, 1, 2 ou 4 lampes) retient les lampes les plus fortes de la timeline ; par défaut 2 lampes à 512 px. Le soleil/la lune et les projecteurs gardent leur ombre propre.
 
+## Manipulation 3D
+
+Dans la vue 3D, on manipule directement la scène ; chaque geste est écrit dans les paramètres du nœud créateur (Objet, Lampe) et recompilé à la fin du geste (aperçu direct pendant le glisser).
+
+- **Sélection** : clic sur un objet ou une lampe, Maj+clic pour ajouter/retirer, glisser sur le fond pour un rectangle, Échap pour désélectionner. Cliquer un nœud du graphe sélectionne aussi ses entités. Les nœuds concernés sont entourés d'un **pointillé animé** (distinct de la sélection du nœud) avec un badge « n instances » pour une boucle.
+- **Gizmo** : `W` déplacer, `E` tourner, `Q` sélection seule ; repère monde ou local ; aimantation optionnelle (grille 0,25 m, angle 15°) ; pivot au centre d'une sélection multiple. Un geste = une entrée d'historique (Ctrl+Z).
+- **Expressions** : une position `= -6 + i*2.4` n'est jamais remplacée par un nombre ; le déplacement s'ajoute (`= -6 + i*2.4 + 0.5`), donc toutes les instances de la boucle bougent ensemble. Une rotation d'instance de boucle se fait sur place (sans orbite).
+- **Position pilotée** : si un nœud Animer ou Script déplace l'entité à l'instant courant, un avertissement s'affiche dans la vue et seul le point de départ du nœud créateur est modifié.
+- **Deux caméras** : la *vue d'édition* (clic droit = orbite, Maj+clic droit ou clic molette = panoramique, molette = zoom, `F` = cadrer la sélection) ne modifie jamais le scénario ; son état est conservé dans une clé séparée du stockage local, hors DSL. « Caler le plan sur cette vue » écrit position, point visé (coordonnées) et focale du nœud caméra choisi ; « Revenir à la vue du plan » rend la main à la caméra du scénario. La vue active est affichée en permanence.
+
 ## Limites connues
 
 Les performances sur GPU réel ne sont pas mesurées (captures faites en rendu logiciel) ; le chemin Gemini Nano réel et le Web Worker n'ont pas été exercés en test ; les nuages sont des sprites doux (pas de volumétrie) ; l'intérieur ne bloque pas la lumière du soleil ; ajouter `?debug` à l'URL expose `window.__app` et `window.__stage`.

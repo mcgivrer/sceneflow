@@ -317,7 +317,7 @@ export function compile(g: Graph, seed: number = g.seed, opt: CompileOptions = {
         {
           const amb = isLook(P.ambiance) ? P.ambiance : DEFAULT_LOOK;
           // plans simultanés (branches parallèles) : une ambiance non Standard n'est pas écrasée par un plan Standard de même instant
-          const same = trk('cam.ambiance').disc.some((d) => Math.abs(d.t - t0) < 1e-9 && d.v !== DEFAULT_LOOK);
+          const same = (T.get('cam.ambiance')?.disc ?? []).some((d) => Math.abs(d.t - t0) < 1e-9 && d.v !== DEFAULT_LOOK);
           if ((amb !== DEFAULT_LOOK || T.has('cam.ambiance')) && !(amb === DEFAULT_LOOK && same)) {
             const prev = String(trk('cam.ambiance').at(t0) ?? DEFAULT_LOOK);
             trk('cam.ambianceFrom').set(t0, prev);

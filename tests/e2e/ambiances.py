@@ -4,20 +4,22 @@ import base64, json, os, sys
 from playwright.sync_api import sync_playwright
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 SH = os.path.join(ROOT, 'shots') + os.sep
-CSS = ".app{grid-template-columns:150px 1fr 960px!important;grid-template-rows:54px 1fr 60px!important}.right{grid-template-rows:1fr 120px!important}"
+# disposition mémorisée : colonne de droite large pour un viewport d'au moins 800 x 450 (le script n'injecte plus de CSS)
+LAYOUT = {"v": 1, "palW": 150, "rightW": 1100, "tlH": 110, "vpH": 640, "open": {"pal": True, "graph": True, "vp": True, "panel": True, "tl": True}, "float": {"on": False, "full": False, "rect": {"x": 200, "y": 120, "w": 900, "h": 560}}}
 IDS = ['neutre', 'denis', 'imax', 'kodak', 'kubrick', 'nolan35', 'nb', 'sepia', 'technicolor', 'super8', 'crt', 'vhs', 'nuit']
 res = []
 def check(n, ok, info=''):
     res.append((n, bool(ok))); print(('OK  ' if ok else 'KO  ') + n, info, flush=True)
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
-    pg = b.new_page(viewport={'width': 1600, 'height': 960}); errs = []
+    ctx = b.new_context(viewport={'width': 1800, 'height': 1000}); ctx.add_init_script("localStorage.setItem('sceneflow.layout.v1', %r)" % json.dumps(LAYOUT)); pg = ctx.new_page(); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
-    pg.goto('file://' + ROOT + '/dist/index.html?debug'); pg.add_style_tag(content=CSS); pg.wait_for_timeout(1800)
+    pg.goto('file://' + ROOT + '/dist/index.html?debug'); pg.wait_for_timeout(1800)
     W = lambda ms=500: pg.wait_for_timeout(ms)
+    cs = pg.evaluate("[__stage.renderer.domElement.clientWidth, __stage.renderer.domElement.clientHeight]"); check('viewport >= 800x450', cs[0] >= 800 and cs[1] >= 450, str(cs))
     def until(js, timeout=30000):
         pg.wait_for_function(js, timeout=timeout)   # attend qu'une image ait été rendue avec l'état voulu (rendu logiciel lent)
-    pg.evaluate("__app.select(null); __app.t=1"); W(600)
+    pg.evaluate("__app.select(null); __app.t=7"); W(600)
     # --- inspecteur : choisir l'ambiance du plan par la liste
     pg.click('.svelte-flow__node[data-id="cam1"]'); W(500)
     sel = pg.locator('select:has(option[value="kubrick"])'); check('liste Ambiance dans l\'inspecteur', sel.count() == 1)
@@ -32,10 +34,14 @@ with sync_playwright() as p:
     check('annuler remet Standard', not pg.evaluate("__stage.look.pass.enabled"))
     # --- une capture par ambiance, même scène
     for i in IDS:
-        pg.evaluate(f"(()=>{{__app.graph.nodes.find(n=>n.id==='cam1').params.ambiance='{i}';__app.scheduleCompile(0);__app.t=1}})()"); W(300)
+        pg.evaluate(f"(()=>{{__app.graph.nodes.find(n=>n.id==='cam1').params.ambiance='{i}';__app.scheduleCompile(0);__app.t=7}})()"); W(300)
         until(f"__stage.look.pass.enabled === ({i!r} !== 'neutre') && (({i!r} === 'neutre') || __stage.look.pass.uniforms.uSat.value !== 1 || __stage.look.pass.uniforms.uMono.value > 0 || __stage.look.pass.uniforms.uCrt.value > 0 || __stage.look.pass.uniforms.uVhs.value > 0)"); W(400)
-        d = pg.evaluate("__stage.snapshot()"); open(SH + f'ambiance_{i}.png', 'wb').write(base64.b64decode(d.split(',')[1]))
-        check(f'capture {i}', pg.evaluate("__stage.look.pass.enabled") == (i != 'neutre'))
+        d = pg.evaluate("__stage.snapshot()"); png = base64.b64decode(d.split(',')[1]); open(SH + f'ambiance_{i}.png', 'wb').write(png)
+        w_, h_ = int.from_bytes(png[16:20], 'big'), int.from_bytes(png[20:24], 'big')
+        diff = pg.evaluate(f"""(()=>{{const s=__stage.renderer.domElement,c=document.createElement('canvas');c.width=s.width;c.height=s.height;const x=c.getContext('2d');x.drawImage(s,0,0);const d=x.getImageData(0,0,c.width,c.height).data;
+          window.__caps=window.__caps||{{}};window.__caps[{i!r}]=d;if({i!r}==='neutre')return 0;const r=window.__caps['neutre'];let sum=0;for(let k=0;k<d.length;k+=4*7){{sum+=Math.abs(d[k]-r[k])+Math.abs(d[k+1]-r[k+1])+Math.abs(d[k+2]-r[k+2])}}return sum/(d.length/(4*7))/3}})()""")
+        check(f'capture {i} : {w_}x{h_}, écart moyen vs Standard = {diff:.1f}/255', w_ >= 800 and h_ >= 450 and (i == 'neutre' or diff > 3), '')
+    again = pg.evaluate("(()=>{const s=__stage.renderer.domElement,c=document.createElement('canvas');c.width=s.width;c.height=s.height;const x=c.getContext('2d');x.drawImage(s,0,0);return 0})()")
     # bandes : en 2.39 le haut du cadre est noir
     pg.evaluate("__app.graph.nodes.find(n=>n.id==='cam1').params.ambiance='denis';__app.scheduleCompile(0)"); until("__stage.look.pass.uniforms.uBars.value > 0.2"); W(300)
     px = pg.evaluate("(()=>{const c=document.createElement('canvas');const s=__stage.renderer.domElement;c.width=s.width;c.height=s.height;const x=c.getContext('2d');x.drawImage(s,0,0);const d=x.getImageData(Math.floor(s.width/2),3,1,1).data;const m=x.getImageData(Math.floor(s.width/2),Math.floor(s.height/2),1,1).data;return [Array.from(d),Array.from(m)]})()")
@@ -67,7 +73,25 @@ with sync_playwright() as p:
     pg.click('button:has-text("Détacher")'); W(1500)
     check('panneau flottant : ambiance toujours active', pg.evaluate("__stage.look.pass.enabled"))
     pg.screenshot(path=SH + 'ambiance_panneau_flottant.png')
+    # plein écran du panneau flottant : le pass suit la taille réelle du canvas (uRes = taille x pixel ratio)
+    sync = "(()=>{const s=__stage.renderer.domElement,u=__stage.look.pass.uniforms.uRes.value,pr=__stage.renderer.getPixelRatio();return Math.abs(u.x-s.clientWidth*pr)<2&&Math.abs(u.y-s.clientHeight*pr)<2&&s.clientWidth>0})()"
+    check('pass synchronisé avec la taille du canvas (flottant)', pg.evaluate(sync))
+    pg.click('button:has-text("Plein écran")'); until("__stage.renderer.domElement.clientWidth >= 1700"); W(400)
+    check('plein écran : pass synchronisé et actif', pg.evaluate(sync) and pg.evaluate("__stage.look.pass.enabled"), str(pg.evaluate("[__stage.renderer.domElement.clientWidth, __stage.renderer.domElement.clientHeight, __stage.look.pass.uniforms.uAspect.value]")))
+    d = pg.evaluate("__stage.snapshot()"); open(SH + 'ambiance_plein_ecran.png', 'wb').write(base64.b64decode(d.split(',')[1]))
+    pg.click('button:has-text("Plein écran")'); W(500)
     pg.click('button:has-text("Rattacher")'); W(400)
+    # redimensionnement par le séparateur de la colonne de droite : le pass suit, les bandes se recalculent (ratio du viewport)
+    pg.evaluate("__app.graph.nodes.find(n=>n.id==='cam1').params.ambiance='nolan35';__app.scheduleCompile(0)"); until("__stage.look.pass.enabled")
+    bars0 = pg.evaluate("__stage.look.pass.uniforms.uBars.value")
+    sp = pg.locator('.sp2 .spl').bounding_box(); pg.mouse.move(sp['x'] + sp['width'] / 2, sp['y'] + sp['height'] / 2); pg.mouse.down(); pg.mouse.move(sp['x'] + 400, sp['y'] + 40, steps=6); pg.mouse.up(); W(1500)
+    check('séparateur : pass resynchronisé', pg.evaluate(sync), str(pg.evaluate("[__stage.renderer.domElement.clientWidth, __stage.look.pass.uniforms.uRes.value.x]")))
+    bars1 = pg.evaluate("__stage.look.pass.uniforms.uBars.value")
+    check('bandes recalculées selon le nouveau ratio', abs(bars1 - bars0) > 0.02, f'{bars0:.3f} -> {bars1:.3f}')
+    d = pg.evaluate("__stage.snapshot()"); open(SH + 'ambiance_redimensionne.png', 'wb').write(base64.b64decode(d.split(',')[1]))
+    # pixel ratio : simulation d'un écran dense (le pass reçoit taille x ratio)
+    pg.evaluate("__stage.renderer.setPixelRatio(2); __stage.resize()"); W(1200)
+    check('resize() relit le pixel ratio, pass synchronisé (dpr headless = 1)', pg.evaluate(sync))
     # --- DSL
     pg.click('nav button:has-text("DSL")'); W(500)
     txt = pg.locator('.dsl textarea').first.input_value(); check('DSL YAML contient ambiance', 'ambiance: nb' in txt)

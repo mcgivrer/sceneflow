@@ -96,6 +96,21 @@ Principe : `window.open('', 'sceneflow-3d')` depuis un clic utilisateur ; la 2e 
 
 Risques : deux contextes WebGL et deux compositeurs (mémoire et GPU), synchronisation du temps de lecture (dérive, il faut un maître d'horloge), latence des gestes (aperçu local puis confirmation), état de sélection concurrent, blocage des pop-ups, `BroadcastChannel` limité à une même origine (le chargement en `file://` peut isoler les origines selon le navigateur), clavier et focus répartis sur deux fenêtres, taille des messages (timeline complète à chaque recompilation : envoyer un diff ou un numéro de révision).
 
+## Ambiances de rendu cinéma
+
+Le nœud **Caméra** a un paramètre **Ambiance de rendu** (liste, « Standard » par défaut) : un look cinéma par plan. Les 13 ambiances et leurs valeurs numériques sont **reprises de STT (`shared/photo.js`, table `LOOKS`)** dans `src/lib/looks.ts` : Standard, Villeneuve, Nolan IMAX, Kodak 2383, Kubrick 2001, Nolan 35 mm, Noir & blanc, Sépia, Technicolor, Super 8, CRT, VHS, Vision nocturne. La chaîne de rendu est **réécrite et compacte** (`src/lib/lookpass.ts`, dernière passe du compositeur three.js) ; elle s'applique **dans le cadre du viewport** (y compris détaché en panneau flottant ou en plein écran), jamais au reste de l'interface.
+
+- **Repris** : bandes de ratio (qui s'adaptent au ratio du viewport), étalonnage (saturation, contraste, gamma, lift, gain, ombres/hautes lumières, split), bloom (module le bloom existant), halation, vignettage, grain, aberration chromatique, monochrome viré (N&B, sépia, nuit), trichrome, exposition, flottement/pompage/poussières/rayure/fenêtre arrondie (Super 8, sépia), CRT et VHS simplifiés, oculaire d'intensificateur.
+- **Non repris de STT** : profondeur de champ, flares anamorphiques et fantômes (paramètres `streak`/`ghost` conservés comme données, non rendus), gouttes sur l'objectif, adaptation d'exposition (iris), calques derrière le texte.
+- **Fondu à la coupe** : trois pistes compilées (`cam.ambiance`, `cam.ambianceFrom`, `cam.ambianceMix`) ; les paramètres numériques sont interpolés sur la durée du nœud Caméra (coupe franche si la durée est 0), les booléens (fenêtre arrondie) basculent à mi-fondu. Deux plans simultanés : un plan Standard n'écrase pas l'ambiance d'un plan parallèle. Le paramètre s'appelle `ambiance` (et non `look`, déjà pris par le point visé de la caméra).
+- **Vue d'édition libre** : la case « Aperçu ambiance » affiche ou masque l'ambiance (la vue du plan l'applique toujours). L'inspecteur montre une miniature calculée avec les mêmes valeurs.
+- **Mode démo / Nano** : mots-clés nolan, imax, kubrick, noir et blanc, sépia, VHS, CRT, super 8, technicolor, vision nocturne, kodak, villeneuve (scène ou retouche « passe en sépia ») ; le schéma JSON de l'intention contient l'enum des ambiances.
+- Le grain et le pompage dépendent du temps de la timeline (déterministes, aucune horloge réelle).
+
+## Vérification de bout en bout (navigateur headless)
+
+Trois scripts dans `tests/e2e/` (`manipulation.py`, `disposition.py`, `ambiances.py`) pilotent Chrome via Playwright (Python) sur `dist/index.html?debug` : `npm run build` puis `python3 tests/e2e/<script>.py` (Playwright Python, `/usr/bin/google-chrome`, rendu logiciel SwiftShader). Il lit la disposition depuis `localStorage` pour obtenir un viewport d'au moins 800 × 450, mesure l'écart moyen de pixels entre Standard et chaque ambiance (le test échoue si une ambiance donne la même image que Standard), vérifie le fondu, la vue d'édition, le panneau flottant, le plein écran et le redimensionnement, et écrit les captures `shots/ambiance_*.png`. Les crochets `window.__app` et `window.__stage` n'existent qu'avec `?debug`. Le rendu est logiciel (SwiftShader) : les temps ne sont pas représentatifs d'un GPU.
+
 ## Limites connues
 
 Les performances sur GPU réel ne sont pas mesurées (captures faites en rendu logiciel) ; le chemin Gemini Nano réel et le Web Worker n'ont pas été exercés en test ; les nuages sont des sprites doux (pas de volumétrie) ; l'intérieur ne bloque pas la lumière du soleil ; ajouter `?debug` à l'URL expose `window.__app` et `window.__stage`.

@@ -12,7 +12,7 @@ test('offsetScalar : nombres et expressions (jamais d\'expression perdue)', () =
   assert.equal(offsetScalar('= -6 + i*2.4 + 0.5', 0.5), '= -6 + i*2.4 + 1');
   assert.equal(offsetScalar('= -6 + i*2.4 + 0.5', -0.5), '= -6 + i*2.4');
   assert.equal(offsetScalar('= i*2', -1), '= i*2 - 1');
-  assert.equal(offsetScalar('= -6', 1), '= -6 + 1' === '= -6 + 1' ? offsetScalar('= -6', 1) : '');
+  assert.equal(offsetScalar('= -6', 1), '= -6 + 1');
   assert.ok(String(offsetScalar('= Math.sin(i)', 2)).startsWith('= Math.sin(i)'));
   assert.deepEqual(offsetVec([1, '= i', 3], [1, 1, 1]), [2, '= i + 1', 4]);
   assert.equal(offsetVec('= [i,0,0]', [1, 0, 0]), null);
@@ -86,7 +86,8 @@ test('avertissement si la position est pilotée par Animer à l\'instant t', () 
 test('caméra du plan : nœud actif et écriture pos/regard/focale', () => {
   const g = exampleGraph(); const tl = compile(g);
   assert.equal(activeCameraNodes(g, tl, 0)[0] !== undefined, true);
-  assert.equal(activeCameraNodes(g, tl, 7)[0], 'cam1' === activeCameraNodes(g, tl, 7)[0] ? 'cam1' : activeCameraNodes(g, tl, 7)[0]);
+  assert.deepEqual(activeCameraNodes(g, tl, 0), ['cam1', 'camA', 'camB']);          // rien de démarré : ordre du graphe
+  assert.deepEqual([...activeCameraNodes(g, tl, 7)].sort(), ['cam1', 'camA', 'camB']);   // tous démarrés à 6,4 s
   const n = g.nodes.find((x) => x.id === 'cam1')!;
   writeCamera(n, [1, 2, 3], [0, 1, 0], lensToFov(50));
   assert.deepEqual(n.params.pos, [1, 2, 3]); assert.equal(n.params.look, '0,1,0'); assert.ok(Math.abs((n.params.lens as number) - 50) < 0.1);

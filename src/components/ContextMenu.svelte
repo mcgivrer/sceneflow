@@ -91,6 +91,8 @@
               {#each c.children as k (k.id)}
                 <button role="menuitem" class="mi" data-act={k.id} tabindex="-1" aria-disabled={!k.enabled} class:off={!k.enabled} title={k.reason ?? ''} onclick={() => activate(k)}><span class="lb">{k.label}</span></button>
               {/each}
+            {:else}
+              <button role="menuitem" class="mi" data-act={c.id} tabindex="-1" aria-disabled={!c.enabled} class:off={!c.enabled} title={c.reason ?? ''} onclick={() => activate(c)}><span class="lb">{c.label}</span></button>
             {/if}
           {/each}
         </div>

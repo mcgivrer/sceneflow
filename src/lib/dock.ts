@@ -19,11 +19,11 @@ export const FLOAT_MIN2 = { w: 200, h: 120 };              // taille minimale d'
 export const DEFAULT_BODY_H = 260;                          // hauteur préférée du corps d'une vue empilée
 
 /** Zone : une ou plusieurs vues empilées en accordéon (une vue seule occupe toute la zone). */
-export interface Zone { t: 'zone'; id: string; views: ViewId[]; open: Partial<Record<ViewId, boolean>>; h: Partial<Record<ViewId, number>>; }
+export interface Zone { t: 'zone'; id: string; views: ViewId[]; open: Partial<Record<ViewId, boolean>>; h: Partial<Record<ViewId, number>>; band?: boolean; }
 /** Découpe : enfants côte à côte (`h`) ou les uns sur les autres (`v`), tailles relatives (somme 1). */
 export interface Split { t: 'split'; dir: 'h' | 'v'; sizes: number[]; kids: DockNode[]; }
 export type DockNode = Zone | Split;
-export interface Floating { view: ViewId; x: number; y: number; w: number; h: number; z: number; full: boolean; last?: string; }
+export interface Floating { view: ViewId; x: number; y: number; w: number; h: number; z: number; full: boolean; last?: string; back?: { root: DockNode; sig: string }; }
 export interface Dock {
   root: DockNode | null;
   floats: Floating[];
@@ -37,6 +37,8 @@ export interface Dock {
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
 const zone = (id: string, views: ViewId[], open: Partial<Record<ViewId, boolean>> = {}, h: Partial<Record<ViewId, number>> = {}): Zone => ({ t: 'zone', id, views, open, h });
+/** Zone de bande (haut ou bas de la fenêtre) : les dépôts successifs sur le même bord s'y ajoutent côte à côte. */
+const band = (z: Zone): Zone => { z.band = true; return z; };
 
 // ─── Disposition par défaut (équivalente à l'ancienne grille) ───────────
 export interface PxLayout { palW: number; rightW: number; tlH: number; vpH: number; }
@@ -50,7 +52,7 @@ export function dockFromPx(px: PxLayout, vw = 1600, vh = 900): Dock {
   const root: Split = {
     t: 'split', dir: 'v', sizes: [top, tl], kids: [
       { t: 'split', dir: 'h', sizes: [pal, graph, right], kids: [zone('pal', ['pal']), zone('graph', ['graph']), { t: 'split', dir: 'v', sizes: [vp, 1 - vp], kids: [zone('vp', ['vp']), panel] }] },
-      zone('tl', ['tl'])
+      band(zone('tl', ['tl']))
     ]
   };
   return norm({ root, floats: [], hidden: {}, max: null, zn: 5, last: 'inspect', autoProblems: false });
@@ -127,6 +129,12 @@ function insertAtZone(n: DockNode, id: string, side: Side, nz: Zone): DockNode {
 function insertAtWindow(root: DockNode | null, side: Side, nz: Zone): DockNode {
   if (!root) return nz;
   const dir = dirOf(side);
+  // Haut et bas : si une bande de zones existe déjà au bord visé (feuille ou rangée de feuilles), la nouvelle zone s'y ajoute côte à côte.
+  if (dir === 'v' && root.t === 'split' && root.dir === 'v') {
+    const idx = before(side) ? 0 : root.kids.length - 1, k = root.kids[idx];
+    if (nz.band && k.t === 'zone' && k.band) { root.kids[idx] = { t: 'split', dir: 'h', sizes: [0.5, 0.5], kids: [k, nz] }; return root; }
+    if (nz.band && k.t === 'split' && k.dir === 'h' && k.kids.every((c) => c.t === 'zone' && c.band)) { k.kids.push(nz); k.sizes = k.kids.map(() => 1 / k.kids.length); return root; }
+  }
   if (root.t === 'split' && root.dir === dir) {
     root.sizes = root.sizes.map((s) => s * (1 - WINDOW_SHARE));
     if (before(side)) { root.sizes.unshift(WINDOW_SHARE); root.kids.unshift(nz); } else { root.sizes.push(WINDOW_SHARE); root.kids.push(nz); }
@@ -148,6 +156,7 @@ export function dockTo(dock: Dock, view: ViewId, t: Target): Dock {
     const z = findZone(d, t.zone)!; z.views.push(view); z.open[view] = true; z.h[view] = DEFAULT_BODY_H;
   } else {
     const nz = zone(newZoneId(d), [view], { [view]: true });
+    if (t.kind === 'window' && (t.side === 'top' || t.side === 'bottom')) band(nz);
     d.root = t.kind === 'window' ? insertAtWindow(d.root, t.side, nz) : insertAtZone(d.root!, t.zone, t.side, nz);
   }
   delete d.hidden[view];
@@ -160,12 +169,15 @@ export function raise(dock: Dock, view: ViewId): Dock {
   const d = clone(dock); d.floats.find((x) => x.view === view)!.z = Math.max(...d.floats.map((x) => x.z)) + 1; return d;
 }
 /** Détache une vue en panneau flottant (rectangle borné à l'écran, au premier plan). Une vue déjà flottante est seulement déplacée au premier plan. */
+/** Signature d'un arbre (zones, vues, tailles arrondies) : sert à savoir si la disposition n'a pas bougé depuis un détachement. */
+const sigOf = (n: DockNode | null): string => JSON.stringify(n, (k, v) => (k === 'sizes' ? (v as number[]).map((x) => Math.round(x * 1000)) : v));
 export function detach(dock: Dock, view: ViewId, rect: FloatRect | undefined, vw: number, vh: number): Dock {
   if (floatOf(dock, view)) return raise(dock, view);
   const d = clone(dock);
+  const before = d.root ? clone(d.root) : null;
   const { zone: last } = take(d, view);
   const r = clampRect(rect ?? defaultFloat(vw, vh), vw, vh, FLOAT_MIN2);
-  d.floats.push({ view, ...r, z: Math.max(0, ...d.floats.map((x) => x.z)) + 1, full: false, last });
+  d.floats.push({ view, ...r, z: Math.max(0, ...d.floats.map((x) => x.z)) + 1, full: false, last, ...(before ? { back: { root: before, sig: sigOf(d.root) } } : {}) });
   delete d.hidden[view];
   return norm(d);
 }
@@ -174,6 +186,12 @@ export const DEFAULT_SIDE: Record<ViewId, Side> = { pal: 'left', tl: 'bottom', g
 /** Rattache un panneau flottant : à sa dernière zone si elle existe (empilé), sinon sur le bord par défaut. Ne perd jamais la vue. */
 export function attach(dock: Dock, view: ViewId): Dock {
   const f = floatOf(dock, view); if (!f) return dock;
+  // Disposition inchangée depuis le détachement : retour exact à la place et à la taille d'origine.
+  if (f.back && sigOf(dock.root) === f.back.sig) {
+    const d = clone(dock); d.root = clone(f.back.root); d.floats = d.floats.filter((x) => x.view !== view); delete d.hidden[view];
+    const all = allViews(d);
+    if (all.length === new Set(all).size && all.includes(view) && VIEW_IDS.every((v) => all.includes(v))) return norm(d);
+  }
   const lastZone = f.last && findZone(dock, f.last);
   if (lastZone) return dockTo(dock, view, { kind: 'stack', zone: lastZone.id });
   return dockTo(dock, view, { kind: 'window', side: DEFAULT_SIDE[view] });
@@ -285,7 +303,7 @@ function validNode(n: unknown, seen: Set<string>, ids: Set<string>, depth = 0): 
       if (typeof r.open?.[v] === 'boolean') open[v] = r.open[v];
       if (typeof r.h?.[v] === 'number' && Number.isFinite(r.h[v])) h[v] = Math.round(clamp(r.h[v], MIN_BODY, 2000));
     }
-    return zone(r.id, [...r.views], open, h);
+    const z = zone(r.id, [...r.views], open, h); if (r.band === true) z.band = true; return z;
   }
   if (r.t === 'split') {
     if ((r.dir !== 'h' && r.dir !== 'v') || !Array.isArray(r.kids) || r.kids.length < 2 || !Array.isArray(r.sizes) || r.sizes.length !== r.kids.length) return null;
@@ -309,7 +327,7 @@ export function validateDock(raw: unknown, vw = 1600, vh = 900): Dock | null {
     if (!f || !isView(f.view) || seen.has(f.view)) return null;
     seen.add(f.view);
     const rect = clampRect({ x: Number(f.x) || 0, y: Number(f.y) || 0, w: Number(f.w) || 400, h: Number(f.h) || 300 }, vw, vh, FLOAT_MIN2);
-    floats.push({ view: f.view, ...rect, z: Number.isFinite(f.z) ? f.z : floats.length + 1, full: f.full === true, last: typeof f.last === 'string' ? f.last : undefined });
+    floats.push({ view: f.view, ...rect, z: Number.isFinite(f.z) ? f.z : floats.length + 1, full: f.full === true, last: typeof f.last === 'string' ? f.last : undefined, ...(f.back && typeof f.back.sig === 'string' && f.back.root && typeof f.back.root === 'object' ? { back: { root: f.back.root, sig: f.back.sig } } : {}) });
   }
   const hidden: Dock['hidden'] = {}; for (const v of VIEW_IDS) if (r.hidden?.[v] === true) hidden[v] = true;
   let d: Dock = {

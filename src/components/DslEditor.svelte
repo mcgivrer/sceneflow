@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { app } from '../lib/app.svelte';
   import { graphToYaml, graphToJson, parseDsl, DSL_SCHEMA, INTENT_SCHEMA, OPS_SCHEMA } from '../lib/dsl';
   import { copyText } from '../lib/clipboard';
@@ -18,6 +18,19 @@
   $effect(() => {
     void app.ver; void fmt;
     untrack(() => { if (fmt !== 'schema' && !(focused && dirty)) { text = gen(); errors = []; dirty = false; } });
+  });
+
+  // La vue reste montée quand sa section est repliée ou déplacée : le texte est relu dès qu'elle redevient visible.
+  let root = $state<HTMLDivElement>();
+  onMount(() => {
+    let shown = false;
+    const ro = new ResizeObserver(() => {
+      const now = !!root && root.offsetParent !== null;
+      if (now && !shown && fmt !== 'schema' && !(focused && dirty)) { text = gen(); errors = []; dirty = false; }
+      shown = now;
+    });
+    if (root) ro.observe(root);
+    return () => ro.disconnect();
   });
 
   function apply(commit: boolean) {
@@ -41,7 +54,7 @@
   }
 </script>
 
-<div class="dsl">
+<div class="dsl" bind:this={root}>
   <div class="row">
     <div class="seg">
       <button class:on={fmt === 'yaml'} onclick={() => (fmt = 'yaml')}>YAML</button>

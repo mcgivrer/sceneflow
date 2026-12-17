@@ -59,6 +59,7 @@ Gemini Nano nécessite un Chrome récent (API Prompt, desktop), environ 22 Go d'
 | `src/lib/dsl.ts` | YAML ↔ graphe, schémas JSON pour Nano |
 | `src/lib/nano.ts` | Intention, retouches, mode démo |
 | `src/lib/stage.ts` | Rendu three.js piloté par la timeline |
+| `src/lib/dock.ts`, `hosts.ts`, `dockdrag.svelte.ts` | Disposition libre : arbre de zones (pur), hôtes persistants des vues, glisser-déposer |
 | `src/components/` | Interface Svelte (graphe, inspecteur, timeline…) |
 | `tests/` | Tests Node |
 
@@ -113,10 +114,40 @@ Dans la vue 3D, on manipule directement la scène ; chaque geste est écrit dans
 
 ## Disposition des vues
 
-- **Séparateurs glissables** entre palette, graphe, colonne de droite (vue 3D / panneaux) et timeline : souris et tactile (pointer events), clavier (flèches ±16 px, Maj ±64 px, Début/Fin = bornes), double-clic ou Entrée = taille par défaut. Bornes minimales selon la fenêtre.
-- Bouton **Disposition** (en-tête) : replier/afficher chaque vue et **Réinitialiser la disposition**. La disposition est mémorisée dans `localStorage` (clé `sceneflow.layout.v1`, format versionné, lecture protégée : contenu invalide = disposition par défaut).
-- **Vue 3D détachable** (étape A) : « Détacher » la transforme en panneau flottant (entête de glissement, poignées d'arête et de coin, plein écran, « Rattacher », flèches au clavier, Alt+flèches pour redimensionner). C'est le même élément DOM et le même contexte WebGL : sélection, gizmo et caméra d'édition fonctionnent à l'identique. Position et taille sont mémorisées et le panneau reste dans l'écran.
+- **Séparateurs glissables** entre les zones côte à côte ou empilées : souris et tactile (pointer events), clavier (flèches ±16 px, Maj ±64 px, Début/Fin = bornes), double-clic ou Entrée = parts égales des deux zones voisines. Une zone ne descend pas sous 120 px.
+- Bouton **Disposition** (en-tête) : replier/afficher chaque vue (le groupe « Panneaux » commande les quatre sections), **Réinitialiser la disposition** (arbre, accordéons et panneaux flottants). La disposition est mémorisée dans `localStorage` (clé `sceneflow.layout.v3`, voir « Disposition libre »), lecture protégée : contenu invalide = disposition par défaut.
+- **Vue 3D détachable** : « Détacher » (barre de la vue 3D, ou menu de la poignée) la transforme en panneau flottant ; c'est le même élément DOM et le même contexte WebGL : sélection, gizmo et caméra d'édition fonctionnent à l'identique. Le détail des panneaux flottants est dans « Disposition libre ». Le bouton « ⤢ » agrandit la vue 3D (seule vue affichée) ; « ⤡ » restaure.
 - **Saisie d'intention** : une zone d'une ligne dans l'en-tête (Entrée = générer, Échap = annuler), boutons Générer / Retoucher animés pendant l'appel (état occupé, annulation, `prefers-reduced-motion` respecté), historique déroulant et popup d'aide « ? » (focus piégé, Échap, clic extérieur). Le mode démo simule au minimum 800 ms.
+
+## Disposition libre (lot 11)
+
+Chaque vue peut être déplacée, détachée ou rattachée : **Palette, Graphe, Vue 3D, Timeline** et, indépendamment, **Inspecteur, Matériaux, DSL, Problèmes**. L'en-tête de l'application reste fixe. La disposition par défaut reproduit l'ancienne grille.
+
+**Modèle** (`src/lib/dock.ts`, pur, sans DOM, testé dans `tests/ancrage.test.ts`) : un *arbre de découpes* (découpe horizontale = côte à côte, verticale = empilée, tailles relatives) dont les feuilles sont des **zones**. Une zone contient une vue (sans en-tête) ou plusieurs vues empilées en accordéon (ouverte/fermée, hauteur, compteurs, ▲ ▼). À l'arbre s'ajoute la liste des **panneaux flottants**. Invariants garantis à chaque opération : chaque vue exactement une fois (zone ou panneau), jamais de zone vide, jamais de découpe à un seul enfant ni de découpes imbriquées de même sens, tailles normalisées.
+
+**Déposer** (poignée ⠿ de chaque vue, souris, tactile et stylet ; seuil de 6 px à la souris, 10 px au doigt ; Échap annule) :
+
+| Cible | Effet |
+|---|---|
+| Bord de la fenêtre (24 px) : gauche, droite | nouvelle zone pleine hauteur, 25 % de la largeur |
+| Bord de la fenêtre : haut, bas | nouvelle **bande** pleine largeur ; un dépôt suivant sur le même bord s'ajoute **côte à côte** dans la bande (zones multiples ; la timeline par défaut est une bande) |
+| Bord d'une zone (gauche, droite, haut, bas) | la zone est **divisée en deux perpendiculairement** (50/50, ajustable) : la vue déposée prend la moitié du côté visé |
+| Bande d'en-tête d'une zone (ou pastille d'une zone à vue unique) | la vue est empilée dans la zone |
+| Centre d'une zone | aucune cible ; relâcher ici fait de la vue un panneau flottant |
+
+Un aperçu translucide montre la zone qui serait créée. Déposer une vue seule sur le bord de sa propre zone ne change rien.
+
+**Panneaux flottants** : dans la page (pas une fenêtre du navigateur ; l'étape B ci-dessous reste hors périmètre). Déplaçables par l'en-tête (glisser ; flèches, Alt+flèches pour redimensionner), redimensionnables par les 8 arêtes et coins, plein écran (double-clic sur l'en-tête), « Rattacher », poignée ⠿ pour les ancrer, premier plan au clic, plusieurs à la fois, toujours bornés à l'écran (200 × 120 minimum). « Rattacher » restitue la place et la taille d'origine tant que la disposition n'a pas changé depuis le détachement (mémoire de retour) ; sinon la vue va dans sa dernière zone (empilée) ou, si elle n'existe plus, sur son bord par défaut (palette à gauche, timeline en bas, le reste à droite). Une vue ne se perd jamais.
+
+**Clavier et accessibilité** : la poignée de chaque vue est un bouton focusable (`aria-label` « Déplacer la vue … ») ; Entrée, Espace, touche Menu ou Maj+F10 ouvrent le menu « Déplacer vers ▸ Gauche / Droite / Haut / Bas de la fenêtre », « Détacher » / « Rattacher », « Plein écran », « Monter / Descendre dans la zone », « Agrandir ». Zones et panneaux ont un rôle et un nom ARIA. La zone de saisie de la poignée fait 44 px de haut à la souris et la poignée mesure 44 × 44 px sous `pointer: coarse` ; la poignée a `touch-action: none` pour que le glisser ne fasse pas défiler la page.
+
+**Vues persistantes** (`src/lib/hosts.ts`) : un seul élément DOM par vue, créé une fois et déplacé d'une zone à l'autre ; chaque composant est monté une seule fois. Le canvas WebGL de la vue 3D et l'état de Svelte Flow ne sont donc jamais recréés (le canvas se redimensionne par `ResizeObserver`). Conséquence : les sections repliées restent montées (l'éditeur DSL relit son texte dès qu'il redevient visible).
+
+**Vue étroite** (< 1000 px) : pile plate (3D, sections avec une seule ouverte, graphe, palette, timeline) avec les mêmes hôtes ; glisser et séparateurs désactivés ; la disposition enregistrée n'est pas modifiée.
+
+**Persistance** : `sceneflow.layout.v3` (`{ v: 3, dock }`). Les formats v1 et v2 (clé `sceneflow.layout.v1`) sont migrés à la lecture (tailles converties en parts, repliages en vues masquées, panneau 3D flottant et accordéons conservés). Lecture protégée : JSON invalide, vue inconnue ou en double, arbre incohérent = disposition par défaut sans erreur ; vue manquante = ajoutée sur son bord par défaut.
+
+**Limites** : les tailles sont des **proportions** (elles suivent la fenêtre, contrairement aux anciennes largeurs en pixels) ; la mémoire de retour d'un détachement est perdue si l'on a modifié la disposition entre-temps ; un panneau flottant n'est pas une cible de dépôt ; sous 1000 px les panneaux flottants ne sont pas affichés ; le glisser tactile est testé par événements simulés, pas sur un vrai écran tactile.
 
 ### Étape B (conception, non implémentée) : vrai pop-out de fenêtre navigateur
 
@@ -124,17 +155,17 @@ Principe : `window.open('', 'sceneflow-3d')` depuis un clic utilisateur ; la 2e 
 
 Risques : deux contextes WebGL et deux compositeurs (mémoire et GPU), synchronisation du temps de lecture (dérive, il faut un maître d'horloge), latence des gestes (aperçu local puis confirmation), état de sélection concurrent, blocage des pop-ups, `BroadcastChannel` limité à une même origine (le chargement en `file://` peut isoler les origines selon le navigateur), clavier et focus répartis sur deux fenêtres, taille des messages (timeline complète à chaque recompilation : envoyer un diff ou un numéro de révision).
 
-## Colonne de droite en accordéons
+## Accordéons (sections empilées dans une zone)
 
-La colonne de droite empile quatre sections : **Inspecteur**, **Matériaux**, **DSL** et **Problèmes** (`src/components/Accordion.svelte`, logique pure et testée dans `src/lib/accordion.ts`).
+Dans la disposition par défaut, la colonne de droite empile quatre sections : **Inspecteur**, **Matériaux**, **DSL** et **Problèmes**. Toute zone qui contient plusieurs vues se comporte ainsi (`src/components/DockZone.svelte` ; logique pure et testée dans `src/lib/accordion.ts` et `src/lib/dock.ts`) ; chaque section peut aussi être déplacée seule (voir « Disposition libre »).
 
 - Plusieurs sections peuvent être ouvertes en même temps. Chaque en-tête est un bouton (`aria-expanded`, `aria-controls`, région étiquetée) et affiche un compteur : élément sélectionné, matériau de la sélection (ou taille de la banque), nombre de nœuds et de liens, erreurs et avertissements.
-- Clavier : Entrée ou Espace ouvre et ferme ; flèches haut et bas, Début et Fin passent d'un en-tête à l'autre ; Alt + flèche haut ou bas déplace la section (boutons ▲ ▼ équivalents). Le réordonnancement se fait donc par boutons et clavier, pas par glisser-déposer.
-- Entre deux sections ouvertes, un séparateur glissable (souris, tactile, flèches, double-clic = hauteur par défaut) transfère la place d'une section à sa voisine, avec un minimum de 80 px. La dernière section ouverte prend le reste ; si les hauteurs préférées dépassent la colonne, les autres rétrécissent.
+- Clavier : Entrée ou Espace ouvre et ferme ; flèches haut et bas, Début et Fin passent d'un en-tête à l'autre ; Alt + flèche haut ou bas déplace la section dans la zone (boutons ▲ ▼ équivalents).
+- Entre deux sections ouvertes, un séparateur glissable (souris, tactile, flèches, double-clic = hauteur par défaut) transfère la place d'une section à sa voisine, avec un minimum de 80 px. La dernière section ouverte prend le reste ; si les hauteurs préférées dépassent la zone, les autres rétrécissent.
 - Matériaux et sélection : la section Matériaux agit sur les nœuds Objet de la sélection (vue 3D ou graphe). Un clic applique le matériau en un seul pas d'historique (annulable avec Ctrl+Z). Sans objet sélectionné, la banque se parcourt mais rien n'est modifié. L'inspecteur d'un objet propose « Ouvrir dans Matériaux ».
-- Sélectionner un nœud du graphe ouvre l'Inspecteur. Option dans le menu Disposition (désactivée par défaut) : ouvrir Problèmes quand une erreur de validation apparaît.
+- Option dans le menu Disposition (désactivée par défaut) : ouvrir Problèmes quand une erreur de validation apparaît.
 - Sous 1000 px de large : une seule section ouverte à la fois, sans séparateurs.
-- Persistance : état, ordre et hauteurs dans `sceneflow.layout.v1`, au format v2. Un format v1 est migré (tailles conservées, accordéons par défaut) ; un JSON invalide ou un champ erroné retombe sur les valeurs par défaut. « Réinitialiser la disposition » remet aussi les accordéons.
+- Persistance : dans `sceneflow.layout.v3` (voir « Disposition libre »). Un ancien format v1 ou v2 est migré (tailles conservées, accordéons par défaut).
 
 ## Ambiances de rendu cinéma
 
@@ -149,7 +180,7 @@ Le nœud **Caméra** a un paramètre **Ambiance de rendu** (liste, « Standard �
 
 ## Vérification de bout en bout (navigateur headless)
 
-Six scripts dans `tests/e2e/` (`manipulation.py`, `disposition.py`, `ambiances.py`, `accordeons.py`, `ciel_meteo.py`, `menu_contextuel.py`) pilotent Chrome via Playwright (Python) sur `dist/index.html?debug` : `npm run build` puis `python3 tests/e2e/<script>.py` (Playwright Python, `/usr/bin/google-chrome`, rendu logiciel SwiftShader). Il lit la disposition depuis `localStorage` pour obtenir un viewport d'au moins 800 × 450, mesure l'écart moyen de pixels entre Standard et chaque ambiance (le test échoue si une ambiance donne la même image que Standard), vérifie le fondu, la vue d'édition, le panneau flottant, le plein écran et le redimensionnement, et écrit les captures `shots/ambiance_*.png`. `accordeons.py` écrit les captures `shots/acc_*.png` ; `ciel_meteo.py` écrit `shots/ciel_*.png` (jour, aube, crépuscule, nuit, lune, nuages, pluie, neige, blizzard, brouillard, orage, chacun vu de face et vers le ciel) et compare les qualités. `menu_contextuel.py` écrit `shots/menu_*.png` (la phase tactile émule un écran tactile et envoie des événements via CDP, vue 3D fermée pour que le rendu logiciel ne retarde pas les temporisations). Les crochets `window.__app` et `window.__stage` n'existent qu'avec `?debug`. Le rendu est logiciel (SwiftShader) : les temps ne sont pas représentatifs d'un GPU.
+Sept scripts dans `tests/e2e/` (`manipulation.py`, `disposition.py`, `ambiances.py`, `accordeons.py`, `ciel_meteo.py`, `menu_contextuel.py`, `ancrage.py`) pilotent Chrome via Playwright (Python) sur `dist/index.html?debug` : `npm run build` puis `python3 tests/e2e/<script>.py` (Playwright Python, `/usr/bin/google-chrome`, rendu logiciel SwiftShader). Il lit la disposition depuis `localStorage` pour obtenir un viewport d'au moins 800 × 450, mesure l'écart moyen de pixels entre Standard et chaque ambiance (le test échoue si une ambiance donne la même image que Standard), vérifie le fondu, la vue d'édition, le panneau flottant, le plein écran et le redimensionnement, et écrit les captures `shots/ambiance_*.png`. `accordeons.py` écrit les captures `shots/acc_*.png` ; `ciel_meteo.py` écrit `shots/ciel_*.png` (jour, aube, crépuscule, nuit, lune, nuages, pluie, neige, blizzard, brouillard, orage, chacun vu de face et vers le ciel) et compare les qualités. `ancrage.py` (92 contrôles : chaque vue vers chaque bord, division de zones, bandes haut et bas, panneaux flottants, persistance, clavier, tactile simulé, vue étroite) écrit `shots/anc_*.png` ; `menu_contextuel.py` écrit `shots/menu_*.png` (la phase tactile émule un écran tactile et envoie des événements via CDP, vue 3D fermée pour que le rendu logiciel ne retarde pas les temporisations). Les crochets `window.__app` et `window.__stage` n'existent qu'avec `?debug`. Le rendu est logiciel (SwiftShader) : les temps ne sont pas représentatifs d'un GPU.
 
 ## Limites connues
 

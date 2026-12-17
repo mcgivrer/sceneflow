@@ -65,16 +65,17 @@ test('bords de fenêtre : gauche, droite, haut, bas ; haut et bas peuvent accuei
   d = dockTo(d, 'problems', { kind: 'window', side: 'top' }); check(d);
   const root = d.root as Extract<DockNode, { t: 'split' }>; assert.equal(root.dir, 'v'); assert.deepEqual((root.kids[0] as any).views, ['problems']);
   d = dockTo(d, 'dsl', { kind: 'window', side: 'top' }); check(d);
-  assert.deepEqual(((d.root as any).kids[0] as any).views, ['dsl']);              // deux zones en haut, l'une sur l'autre
-  // côte à côte : déposer sur le bord droit de la zone du haut
-  const topId = ((d.root as any).kids[0] as any).id;
-  d = dockTo(d, 'mat', { kind: 'zone', zone: topId, side: 'right' }); check(d);
+  const band = (d.root as any).kids[0];                                           // la bande du haut : deux zones côte à côte
+  assert.equal(band.dir, 'h'); assert.deepEqual(band.kids.map((k: any) => k.views), [['problems'], ['dsl']]);
+  d = dockTo(d, 'mat', { kind: 'window', side: 'top' }); check(d);                 // un troisième dépôt sur le bord s'ajoute à la bande
+  assert.deepEqual(((d.root as any).kids[0] as any).kids.map((k: any) => k.views), [['problems'], ['dsl'], ['mat']]);
+  // le bas : la timeline est déjà une bande, la nouvelle zone se place à côté d'elle
   d = dockTo(d, 'pal', { kind: 'window', side: 'bottom' }); check(d);
-  const root2 = d.root as Extract<DockNode, { t: 'split' }>; assert.deepEqual((root2.kids[root2.kids.length - 1] as any).views, ['pal']);
+  const bot = (d.root as any).kids[(d.root as any).kids.length - 1]; assert.equal(bot.dir, 'h'); assert.deepEqual(bot.kids.map((k: any) => k.views), [['tl'], ['pal']]);
+  // pour empiler plutôt : bord haut d'une zone
   d = dockTo(d, 'inspect', { kind: 'window', side: 'left' }); check(d);
   d = dockTo(d, 'vp', { kind: 'window', side: 'right' }); check(d);
 });
-
 test('vider une zone la supprime et remonte les découpes', () => {
   let d = defaultDock();
   d = dockTo(d, 'pal', { kind: 'stack', zone: 'panel' }); check(d);                  // la palette quitte sa zone, qui disparaît
@@ -215,4 +216,36 @@ test('migration v1/v2 → v3 : tailles conservées, repliages, panneau flottant,
   assert.deepEqual(normalizeDock(DEFAULT_LAYOUT, 1600, 900), migrateLayout(DEFAULT_LAYOUT, 1600, 900));
   assert.deepEqual(validateDock(JSON.parse(serializeDock(defaultDock())).dock), defaultDock());
   assert.ok(MIN_ZONE === 120);
+});
+
+test('menu clavier « Déplacer vers » : entrées selon l\'état de la vue', async () => {
+  const { viewMenu } = await import('../src/lib/dockmenu');
+  let d = defaultDock();
+  const m = viewMenu(d, 'dsl'); assert.deepEqual(m[0].children!.map((c) => c.id), ['to:left', 'to:right', 'to:top', 'to:bottom']);
+  assert.ok(m.some((i) => i.id === 'float') && !m.some((i) => i.id === 'attach'));
+  assert.equal(m.find((i) => i.id === 'down')!.enabled, true); assert.equal(viewMenu(d, 'problems').find((i) => i.id === 'down')!.enabled, false);
+  assert.equal(viewMenu(d, 'graph').some((i) => i.id === 'up'), false, 'pas de réordonnancement pour une vue seule');
+  d = detach(d, 'dsl', undefined, 1600, 900);
+  const f = viewMenu(d, 'dsl'); assert.ok(f.some((i) => i.id === 'attach') && f.some((i) => i.id === 'full') && !f.some((i) => i.id === 'float'));
+});
+
+test('rattacher une vue seule dans sa zone : retour exact à la place et à la taille d\'origine', () => {
+  const d0 = setSplitSize(defaultDock(1800, 1000), [0], 0, 0.3);
+  const f = detach(d0, 'vp', undefined, 1800, 1000); check(f);
+  assert.deepEqual(attach(f, 'vp').root, d0.root);
+  // disposition modifiée entre-temps : repli sur le bord par défaut, vue jamais perdue
+  const moved = dockTo(f, 'tl', { kind: 'window', side: 'left' }), back = attach(moved, 'vp'); check(back); assert.ok(zoneOf(back, 'vp'));
+  // aller-retour de sérialisation : la mémoire de retour est conservée, et une valeur corrompue est ignorée sans casser
+  assert.deepEqual(attach(normalizeDock(JSON.parse(serializeDock(f))), 'vp').root, d0.root);
+  const bad = JSON.parse(serializeDock(f)); bad.dock.floats[0].back.root = { t: 'zone', id: 'x', views: ['pal'] };
+  const out = attach(normalizeDock(bad), 'vp'); check(out); assert.ok(zoneOf(out, 'vp'));
+});
+
+test('bandes du haut et du bas : la rangée principale n\'est pas une bande', () => {
+  let d = dockTo(defaultDock(), 'vp', { kind: 'window', side: 'left' });       // la rangée du haut ne contient plus que des zones feuilles
+  d = dockTo(d, 'dsl', { kind: 'window', side: 'top' }); check(d);
+  const root = d.root as any; assert.equal(root.dir, 'v'); assert.deepEqual(root.kids[0].views, ['dsl'], 'nouvelle zone pleine largeur au-dessus, pas une colonne de plus');
+  d = dockTo(d, 'mat', { kind: 'window', side: 'top' }); check(d);
+  assert.deepEqual((d.root as any).kids[0].kids.map((k: any) => k.views), [['dsl'], ['mat']]);
+  assert.equal(findZone(defaultDock(), 'tl')!.band, true);
 });

@@ -24,7 +24,10 @@ with sync_playwright() as p:
     exp = lambda pg, id: H(pg, id).get_attribute('aria-expanded') == 'true'
     state = lambda pg: {i: exp(pg, i) for i in ['inspect', 'mat', 'dsl', 'problems']}
     order = lambda pg: pg.evaluate("[...document.querySelectorAll('.acc .sec')].map(s=>s.dataset.sec)")
-    stored = lambda pg: json.loads(pg.evaluate("localStorage.getItem('sceneflow.layout.v1')") or 'null')
+    stored = lambda pg: json.loads(pg.evaluate("localStorage.getItem('sceneflow.layout.v3')") or 'null')
+    def pzone(st):
+        def w(n): return [n] if n['t'] == 'zone' else [z for k in n['kids'] for z in w(k)]
+        return next(z for z in w(st['dock']['root']) if z['id'] == 'panel')
     body_h = lambda pg, id: pg.evaluate("(id)=>{const e=document.getElementById('accp-'+id);return e&&!e.hidden?Math.round(e.getBoundingClientRect().height):0}", id)
 
     def pick(fam, label):
@@ -95,7 +98,7 @@ with sync_playwright() as p:
     pg.mouse.move(x, y); pg.mouse.down(); pg.mouse.move(x, y + 900, steps=6); pg.mouse.up(); pg.wait_for_timeout(300)
     check('minimum 80 px respecté pour la voisine', body_h(pg, 'mat') >= 80, str(body_h(pg, 'mat')))
     h_after = body_h(pg, 'inspect'); pg.wait_for_timeout(500)
-    st = stored(pg); check('hauteurs mémorisées (acc.h)', st and st['acc']['h']['inspect'] == h_after, str(st and st['acc']['h']))
+    st = stored(pg); check('hauteurs mémorisées (acc.h)', st and pzone(st)['h']['inspect'] == h_after, str(st and pzone(st)['h']))
 
     # ── 6. persistance ───────────────────────────────────────────
     H(pg, 'problems').click(); pg.locator('#accm-problemsu').click(); pg.wait_for_timeout(700)
@@ -103,7 +106,7 @@ with sync_playwright() as p:
     check('ordre conservé après rechargement', order(pg) == o, str(order(pg)))
     check('états ouverts/fermés conservés', state(pg) == s0, str(state(pg)))
     ha = {i: body_h(pg, i) for i in s0}; check('hauteurs conservées après rechargement', all(abs(ha[i] - hb[i]) <= 2 for i in s0), f'{hb} -> {ha}')
-    check('format enregistré : v2 avec acc', stored(pg)['v'] == 2 and 'acc' in stored(pg))
+    check('format enregistré : v3 avec arbre de zones (migré de v2)', stored(pg)['v'] == 3 and 'root' in stored(pg)['dock'])
 
     # ── 7. matériaux ↔ sélection ─────────────────────────────────
     pg.close(); pg = page(V2); cur[0] = pg
@@ -163,8 +166,8 @@ with sync_playwright() as p:
     # ── 10. migration / JSON corrompu ────────────────────────────
     pg.close(); pg = page({**BASE, "v": 1})
     check('layout v1 : migré, Inspecteur ouvert par défaut', state(pg) == {'inspect': True, 'mat': False, 'dsl': False, 'problems': False}, str(state(pg)))
-    rw = pg.evaluate("document.querySelector('.app > .right').getBoundingClientRect().width"); check('layout v1 : tailles conservées', abs(rw - 560) <= 2, str(rw))
-    H(pg, 'dsl').click(); pg.wait_for_timeout(700); check('layout v1 : réécrit en v2', stored(pg)['v'] == 2)
+    rw = pg.evaluate("document.querySelector('[data-zone=panel]').getBoundingClientRect().width"); check('layout v1 : tailles conservées', abs(rw - 560) <= 2, str(rw))
+    H(pg, 'dsl').click(); pg.wait_for_timeout(700); check('layout v1 : réécrit en v3', stored(pg)['v'] == 3)
     pg.close(); pg = page(raw='{{{ pas du json')
     check('JSON corrompu : disposition par défaut', state(pg)['inspect'] and order(pg) == ['inspect', 'mat', 'dsl', 'problems'])
     pg.close(); pg = page(raw=json.dumps({**V2, "acc": {"order": ["x", "dsl"], "open": "oui", "h": [1]}}))

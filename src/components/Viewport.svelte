@@ -9,9 +9,9 @@
   let stage: Stage | null = null;
   let failed = $state('');
   let showOpts = $state(false);
-  let big = $state(false);
   let rect = $state<{ x: number; y: number; w: number; h: number } | null>(null);
-  let { onbig }: { onbig?: (v: boolean) => void } = $props();
+  const fl = $derived(layout.floatOf('vp'));
+  const big = $derived(layout.d.max === 'vp');
 
   onMount(() => {
     try { stage = new Stage(host);
@@ -44,7 +44,7 @@
     app.viewMode = 'plan';
   }
   $effect(() => { const o = $state.snapshot(app.opts); stage?.setOptions(o); });
-  $effect(() => { void big; setTimeout(() => stage?.resize(), 30); });
+  $effect(() => { void big; void fl; setTimeout(() => stage?.resize(), 30); });
 
   const optList = [
     ['shadows', 'Ombres temps réel'], ['softShadows', 'Ombres douces (PCF)'],
@@ -64,12 +64,11 @@
     </div>
     <div class="r">
       <button class:on={showOpts} onclick={() => (showOpts = !showOpts)} title="Options d'ombres et d'éclairage">Options</button>
-      {#if layout.l.float.on}
-        <button class:on={layout.l.float.full} onclick={() => { layout.l.float.full = !layout.l.float.full; layout.save(); }} title="Plein écran de la fenêtre (double-clic sur l'entête aussi)" aria-pressed={layout.l.float.full}>Plein écran</button>
-        <button class="big" onclick={() => layout.attach()} title="Remettre la vue 3D dans la disposition">Rattacher</button>
+      {#if fl}
+        <!-- plein écran et rattachement : dans l'en-tête du panneau flottant -->
       {:else}
-        <button class="big" onclick={() => layout.detach()} title="Détacher la vue 3D en panneau flottant déplaçable et redimensionnable">Détacher</button>
-        <button onclick={() => { big = !big; onbig?.(big); }} title="Agrandir / réduire le viewport">{big ? '⤡' : '⤢'}</button>
+        <button class="big" onclick={() => layout.detach('vp')} title="Détacher la vue 3D en panneau flottant déplaçable et redimensionnable">Détacher</button>
+        <button onclick={() => layout.toggleMax('vp')} aria-pressed={big} title="Agrandir la vue 3D (seule vue affichée) / restaurer">{big ? '⤡' : '⤢'}</button>
       {/if}
     </div>
   </div>

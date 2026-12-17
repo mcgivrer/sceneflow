@@ -44,9 +44,9 @@ with sync_playwright() as p:
     again = pg.evaluate("(()=>{const s=__stage.renderer.domElement,c=document.createElement('canvas');c.width=s.width;c.height=s.height;const x=c.getContext('2d');x.drawImage(s,0,0);return 0})()")
     # bandes : en 2.39 le haut du cadre est noir
     pg.evaluate("__app.graph.nodes.find(n=>n.id==='cam1').params.ambiance='denis';__app.scheduleCompile(0)"); until("__stage.look.pass.uniforms.uBars.value > 0.2"); W(300)
-    px = pg.evaluate("(()=>{const c=document.createElement('canvas');const s=__stage.renderer.domElement;c.width=s.width;c.height=s.height;const x=c.getContext('2d');x.drawImage(s,0,0);const d=x.getImageData(Math.floor(s.width/2),3,1,1).data;const m=x.getImageData(Math.floor(s.width/2),Math.floor(s.height/2),1,1).data;return [Array.from(d),Array.from(m)]})()")
-    check('bandes noires dans le cadre du viewport (pixel du haut noir, centre non noir)', sum(px[0][:3]) < 6 and sum(px[1][:3]) > 20, str(px))
-    check('HUD intact (le rendu ne touche que le canvas)', pg.locator('.vpw .bar').count() == 1)
+    px = pg.evaluate("(()=>{const c=document.createElement('canvas');const s=__stage.renderer.domElement;c.width=s.width;c.height=s.height;const x=c.getContext('2d');x.drawImage(s,0,0);const d=x.getImageData(Math.floor(s.width/2),3,1,1).data;const w=x.getImageData(Math.floor(s.width/2)-10,Math.floor(s.height/2)-10,21,21).data;let m=[0,0,0];for(let k=0;k<w.length;k+=4){if(w[k]+w[k+1]+w[k+2]>m[0]+m[1]+m[2])m=[w[k],w[k+1],w[k+2]]}return [Array.from(d),m]})()")
+    check('bandes noires dans le cadre du viewport (pixel du haut noir, centre non noir)', sum(px[0][:3]) < 6 and sum(px[1][:3]) > 20, str(px))   # centre : pixel le plus clair d'un carré 21 x 21 (un pixel isolé peut tomber entre deux fenêtres sombres)
+    check('HUD intact (le rendu ne touche que le canvas)', pg.locator('[data-zone=vp] .bar').count() == 1)
     # --- fondu à la coupe : camA (sépia) sur sa durée
     pg.evaluate("(()=>{const g=__app.graph;g.nodes.find(n=>n.id==='cam1').params.ambiance='neutre';g.nodes.find(n=>n.id==='camA').params.ambiance='nb';__app.scheduleCompile(0)})()"); W(1000)
     ex = pg.evaluate("__app.tl.execs.filter(e=>e.nodeId==='camA').map(e=>[e.t0,e.t1])[0]")
@@ -84,7 +84,7 @@ with sync_playwright() as p:
     # redimensionnement par le séparateur de la colonne de droite : le pass suit, les bandes se recalculent (ratio du viewport)
     pg.evaluate("__app.graph.nodes.find(n=>n.id==='cam1').params.ambiance='nolan35';__app.scheduleCompile(0)"); until("__stage.look.pass.enabled")
     bars0 = pg.evaluate("__stage.look.pass.uniforms.uBars.value")
-    sp = pg.locator('.sp2 .spl').bounding_box(); pg.mouse.move(sp['x'] + sp['width'] / 2, sp['y'] + sp['height'] / 2); pg.mouse.down(); pg.mouse.move(sp['x'] + 400, sp['y'] + 40, steps=6); pg.mouse.up(); W(1500)
+    sp = pg.locator('.dockarea .split.h > .sp .spl').nth(1).bounding_box(); pg.mouse.move(sp['x'] + sp['width'] / 2, sp['y'] + sp['height'] / 2); pg.mouse.down(); pg.mouse.move(sp['x'] + 400, sp['y'] + 40, steps=6); pg.mouse.up(); W(1500)
     check('séparateur : pass resynchronisé', pg.evaluate(sync), str(pg.evaluate("[__stage.renderer.domElement.clientWidth, __stage.look.pass.uniforms.uRes.value.x]")))
     bars1 = pg.evaluate("__stage.look.pass.uniforms.uBars.value")
     check('bandes recalculées selon le nouveau ratio', abs(bars1 - bars0) > 0.02, f'{bars0:.3f} -> {bars1:.3f}')

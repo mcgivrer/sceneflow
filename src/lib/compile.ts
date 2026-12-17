@@ -316,7 +316,9 @@ export function compile(g: Graph, seed: number = g.seed, opt: CompileOptions = {
         // ambiance de rendu : piste discrète (cible + origine) et progression du fondu 0 → 1 sur la durée du nœud
         {
           const amb = isLook(P.ambiance) ? P.ambiance : DEFAULT_LOOK;
-          if (amb !== DEFAULT_LOOK || T.has('cam.ambiance')) {
+          // plans simultanés (branches parallèles) : une ambiance non Standard n'est pas écrasée par un plan Standard de même instant
+          const same = trk('cam.ambiance').disc.some((d) => Math.abs(d.t - t0) < 1e-9 && d.v !== DEFAULT_LOOK);
+          if ((amb !== DEFAULT_LOOK || T.has('cam.ambiance')) && !(amb === DEFAULT_LOOK && same)) {
             const prev = String(trk('cam.ambiance').at(t0) ?? DEFAULT_LOOK);
             trk('cam.ambianceFrom').set(t0, prev);
             trk('cam.ambiance').set(t0, amb);

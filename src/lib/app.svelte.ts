@@ -57,6 +57,7 @@ class App {
   snapAngle = $state(15);
   viewMode = $state<ViewMode>('plan');           // caméra rendue : plan (scénario) ou édition (libre)
   viewNotice = $state<string[]>([]);             // avertissements à afficher dans la vue
+  lookPreview = $state(true);                    // aperçu de l'ambiance dans la vue d'édition
   focusReq = $state(0);                          // demande de recentrage (touche F)
   camNode = $state<string>('');                  // nœud caméra visé par « Caler le plan »
 

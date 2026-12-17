@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LookThumb from './LookThumb.svelte';
   import { app } from '../lib/app.svelte';
   import { KINDS, LABELS, EASES, DEFAULT_SCRIPT } from '../lib/catalog';
   import type { ParamSpec } from '../lib/catalog';
@@ -99,6 +100,7 @@
             {#each p.options ?? [] as o}<option value={o}>{optLabel(o)}</option>{/each}
             {#if typeof v === 'string' && !(p.options ?? []).includes(v)}<option value={v}>{v} (hors catalogue)</option>{/if}
           </select>
+          {#if p.key === 'ambiance'}<LookThumb id={String(v)} />{/if}
         {:else if p.kind === 'bool'}
           <label class="row"><input type="checkbox" checked={v === true} onchange={(e) => setParam(p.key, e.currentTarget.checked)} /> oui</label>
         {:else}

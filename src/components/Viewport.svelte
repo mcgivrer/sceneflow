@@ -33,6 +33,7 @@
   $effect(() => { stage?.setSelection($state.snapshot(app.selEnts)); });
   $effect(() => { stage?.setGizmo(app.gizmoMode, app.gizmoSpace, { grid: app.snapOn ? app.snapGrid : 0, angle: app.snapOn ? app.snapAngle : 0 }); });
   $effect(() => { stage?.setViewMode(app.viewMode); });
+  $effect(() => { stage?.setLookInEdit(app.lookPreview); });
   $effect(() => { if (app.focusReq && stage) { app.viewMode = 'edit'; stage.setViewMode('edit'); if (!stage.focus($state.snapshot(app.selEnts))) app.say('Rien à cadrer : sélectionne un objet ou une lampe.'); } });
   // caméra du plan visée par « Caler » : par défaut le nœud caméra actif à l'instant t
   $effect(() => { const l = app.cameraNodes; if (!l.includes(app.camNode)) app.camNode = l[0] ?? ''; });
@@ -102,6 +103,7 @@
       {app.viewMode === 'edit' ? 'VUE D\'ÉDITION · libre, hors scénario' : 'VUE DU PLAN · caméra du scénario'}
     </span>
     {#if app.viewMode === 'edit'}
+      <label class="lk" title="Afficher l'ambiance de rendu du plan dans la vue d'édition"><input type="checkbox" bind:checked={app.lookPreview} /> Aperçu ambiance</label>
       <button class="big" onclick={() => (app.viewMode = 'plan')} title="Revenir à la caméra du scénario">Revenir à la vue du plan</button>
       {#if app.cameraNodes.length > 1}
         <select class="camsel" bind:value={app.camNode} aria-label="Nœud caméra à caler" title="Nœud caméra à caler">
@@ -145,6 +147,7 @@
   .vbar button { background: rgba(8, 13, 19, .85); } .vbar button.primary { background: rgba(94, 230, 208, .22); }
   .view { font-size: 11px; letter-spacing: .08em; padding: 5px 10px; border: 1px solid var(--accent); color: var(--accent); background: rgba(5, 8, 12, .8); }
   .view.edit { border-color: var(--warn); color: var(--warn); }
+  .lk { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 8px; background: rgba(8, 13, 19, .85); border: 1px solid var(--line2); font-size: 12px; }
   .camsel { width: auto; min-width: 140px; background: rgba(8, 13, 19, .9); }
   .rect { position: absolute; border: 1px dashed #7dfcff; background: rgba(125, 252, 255, .08); pointer-events: none; z-index: 2; }
   .notice { position: absolute; left: 50%; top: 120px; transform: translateX(-50%); width: min(520px, 90%); background: rgba(24, 18, 6, .94); border: 1px solid var(--warn); padding: 10px 14px; z-index: 4; display: grid; gap: 4px; }

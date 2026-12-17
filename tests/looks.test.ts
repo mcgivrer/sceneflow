@@ -134,3 +134,11 @@ test('retouche en mode démo : passe tous les plans dans une ambiance', async ()
   const cams = r.graph.nodes.filter((n) => n.type === 'camera');
   assert.ok(cams.length >= 3 && cams.every((n) => n.params.ambiance === 'sepia'), r.log.join('|'));
 });
+
+test('plans simultanés : le plan Standard n\'écrase pas l\'ambiance d\'un plan parallèle', () => {
+  const g = exampleGraph();
+  g.nodes.find((n) => n.id === 'cam1')!.params.ambiance = 'sepia';
+  const tl = compile(g);
+  const t0 = tl.execs.find((e) => e.nodeId === 'cam1')!.t0;
+  assert.equal(evalTrack(tl.tracks['cam.ambiance'], t0 + 0.05), 'sepia');
+});

@@ -46,7 +46,8 @@ export const LOOKS: Record<string, LookDef> = {
   neutre: { label: 'Standard', w: 0, letter: 0, iris: 0, bloom: 0, halation: 0, streak: 0, streakTint: [1, 1, 1], ghost: 0, grain: 0, vignette: 0, aberr: 0,
     grade: { sat: 1, contrast: 1, gamma: 1, lift: [0, 0, 0], gain: [1, 1, 1], shadows: [0, 0, 0], highlights: [1, 1, 1], split: 0 } }
 };
-export const LOOK_IDS = Object.keys(LOOKS);
+/** Standard d'abord, puis les ambiances dans l'ordre de STT. */
+export const LOOK_IDS = ['neutre', ...Object.keys(LOOKS).filter((k) => k !== 'neutre')];
 export const DEFAULT_LOOK = 'neutre';
 /** Libellés français affichés dans l'inspecteur (ordre de la liste). */
 export const LOOK_LABELS: Record<string, string> = Object.fromEntries(LOOK_IDS.map((k) => [k, LOOKS[k].label]));

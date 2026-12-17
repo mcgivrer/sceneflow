@@ -12,6 +12,8 @@ import { cameraLook } from './camera';
 import { buildExtraDecor } from './decor';
 import type { DecorKit } from './decor';
 import { Gizmo } from './gizmo';
+import { LookPass } from './lookpass';
+import { blendLooks } from './looks';
 import type { GizmoMode, GizmoSpace, Snap } from './gizmo';
 import { entityStates, transformStates } from './edit';
 import type { EntState, Gesture } from './edit';
@@ -76,6 +78,9 @@ export class Stage {
   private orbit: EditCamState = { target: [0, 1, 0], dist: 14, yaw: 0.6, pitch: 0.4, fov: 45 };
   private editReady = false;
   private renderPass!: RenderPass;
+  private look = new LookPass();
+  /** Aperçu de l'ambiance dans la vue d'édition (toujours active dans la vue du plan). */
+  lookInEdit = true;
   private overlay = new THREE.Scene();
   private gizmo = new Gizmo();
   private selGroup = new THREE.Group();
@@ -252,6 +257,7 @@ export class Stage {
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(this.w, this.h), 0.32, 0.5, 1.0);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
+    this.composer.addPass(this.look.pass);
   }
 
   resize() {
@@ -264,6 +270,7 @@ export class Stage {
     this.composer?.setSize(w, h);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     this.editCam.aspect = w / h; this.editCam.updateProjectionMatrix();
+    this.look.setSize(w, h, this.renderer.getPixelRatio());
   }
 
   setMode(m: DisplayMode) { this.mode = m; this.applyMode(); }
@@ -668,8 +675,15 @@ export class Stage {
     if (Math.abs(this.camera.fov - fov) > 1e-3) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
 
     this.updateEditCam();
+    // ambiance de rendu : fondu entre deux looks (pistes compilées), appliquée dans le cadre du viewport
+    const lf = String(evalTrack(tl?.tracks['cam.ambianceFrom'], t) ?? 'neutre'), lt = String(evalTrack(tl?.tracks['cam.ambiance'], t) ?? 'neutre');
+    const lm = num(evalTrack(tl?.tracks['cam.ambianceMix'], t), 1);
+    const lookOn = (this.viewMode === 'plan' || this.lookInEdit) && (this.mode === 'render' || this.mode === 'material') && (lf !== 'neutre' || lt !== 'neutre');
+    this.look.pass.enabled = lookOn;
+    let lookBloom = 0;
+    if (lookOn) { const lp = blendLooks(lf, lt, lm, this.w / this.h); this.look.set(lp, t); lookBloom = lp.bloom; }
     this.bloomPass.enabled = this.bloomOn;
-    this.bloomPass.strength = 0.28 + wet * 0.12;
+    this.bloomPass.strength = (0.28 + wet * 0.12) * (1 + lookBloom * 0.8);
 
     // entités
     for (const e of this.ents.values()) {
@@ -737,6 +751,7 @@ export class Stage {
   }
   setEditState(st: EditCamState | null) { if (st) { this.orbit = { ...st, target: [...st.target] as [number, number, number] }; this.editReady = true; } }
   getEditState(): EditCamState { return { ...this.orbit, target: [...this.orbit.target] as [number, number, number] }; }
+  setLookInEdit(on: boolean) { this.lookInEdit = on; }
   setViewMode(m: ViewMode) {
     if (m === 'edit' && !this.editReady) this.editFromPlan();
     this.viewMode = m;

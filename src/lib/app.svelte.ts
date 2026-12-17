@@ -8,16 +8,17 @@ import { graphToObject, normalizeGraph, autoLayout } from './dsl';
 import { linkId, sccs } from './validate';
 import { newNode } from './nano';
 import { DEFAULT_OPTIONS } from './stage';
-import { setCustomMaterials } from './materials';
+import { materialDef, setCustomMaterials } from './materials';
 import type { DisplayMode, StageOptions, EditCamState, ViewMode } from './stage';
 import type { GizmoMode, GizmoSpace } from './gizmo';
 import { activeCameraNodes, entitiesOfNode, nodeCounts, writeCamera, writeGesture } from './edit';
 import type { Gesture } from './edit';
+import { applyMaterial, materialTargets } from './accordion';
+import { layout } from './layout.svelte';
 
 const KEY = 'sceneflow.v1';
 /** Vue d'édition : clé séparée, jamais dans le scénario (DSL). */
 const VIEW_KEY = 'sceneflow.view.v1';
-export type Tab = 'inspect' | 'dsl' | 'problems';
 export type NodeState = 'wait' | 'run' | 'done';
 
 function sccSize(comp: Map<string, number>, id: string) {
@@ -41,7 +42,6 @@ class App {
   runView = $state(true);
   mode = $state<DisplayMode>('render');
   opts = $state<StageOptions>({ ...DEFAULT_OPTIONS });
-  tab = $state<Tab>('inspect');
   toast = $state('');
   saveState = $state('');
   canUndo = $state(false);
@@ -267,7 +267,7 @@ class App {
   /** Sélection depuis le graphe : un nœud Objet/Lampe sélectionne aussi ses entités dans la vue 3D. */
   select(node: string | null, link: string | null = null) {
     this.selNode = node; this.selLink = link;
-    if (node || link) this.tab = 'inspect';
+    if (node || link) layout.reveal('inspect');
     const n = this.node(node);
     this.selEnts = n && (n.type === 'object' || n.type === 'light') ? entitiesOfNode(this.tl, n.id) : [];
   }
@@ -291,6 +291,18 @@ class App {
     if (!probe.nodes.length) return false;
     this.mutate(() => { writeGesture(this.graph, tl, this.t, this.selEnts, g); });
     this.say(`${probe.nodes.length > 1 ? probe.nodes.length + ' nœuds modifiés' : 'Nœud « ' + probe.nodes[0] + ' » modifié'} (annulable : Ctrl+Z).`);
+    return true;
+  }
+  // ─── Matériaux ↔ sélection ───────────────────────────────────
+  /** Nœuds Objet visés par la sélection courante (entités 3D, sinon nœud Objet du graphe). */
+  get materialTargets(): string[] { return materialTargets(this.graph, this.tl, this.selEnts, this.selNode); }
+  /** Applique un matériau à la sélection : un seul pas d'historique, annulable. */
+  setMaterial(id: string): boolean {
+    const ids = this.materialTargets;
+    if (!ids.length) { this.say('Sélectionne un objet (vue 3D ou graphe) pour lui appliquer un matériau.'); return false; }
+    if (!ids.some((i) => this.node(i)?.params.material !== id)) { this.say('Ce matériau est déjà appliqué à la sélection.'); return false; }
+    this.mutate(() => { applyMaterial(this.graph, ids, id); });
+    this.say(`Matériau « ${materialDef(id).label} » appliqué à ${ids.length > 1 ? ids.length + ' nœuds' : 'la sélection'} (annulable : Ctrl+Z).`);
     return true;
   }
   /** Caméra du plan : écrit pos / regard / focale du nœud caméra choisi d'après la vue d'édition. */

@@ -6,14 +6,13 @@
   import Palette from './components/Palette.svelte';
   import GraphView from './components/GraphView.svelte';
   import Viewport from './components/Viewport.svelte';
-  import Inspector from './components/Inspector.svelte';
   import TimelineBar from './components/TimelineBar.svelte';
-  import DslEditor from './components/DslEditor.svelte';
   import IntentBar from './components/IntentBar.svelte';
-  import ProblemsPanel from './components/ProblemsPanel.svelte';
+  import Accordion from './components/Accordion.svelte';
   import Splitter from './components/Splitter.svelte';
   import { layout } from './lib/layout.svelte';
   import { limits, moveRect, resizeRect } from './lib/layout';
+  import { NARROW_PX } from './lib/accordion';
 
   let big = $state(false);
   const L = layout.l;
@@ -55,7 +54,11 @@
     L.float.rect = e.altKey ? resizeRect(L.float.rect, 'se', v[0], v[1], vw, vh) : moveRect(L.float.rect, v[0], v[1], vw, vh); save();
   }
   const edges = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
-  function onResize() { vw = window.innerWidth; vh = window.innerHeight; layout.keepOnScreen(); }
+  function onResize() { vw = window.innerWidth; vh = window.innerHeight; layout.narrow = vw < NARROW_PX; layout.keepOnScreen(); }
+  layout.narrow = typeof window !== 'undefined' && window.innerWidth < NARROW_PX;
+  // Option : ouvrir « Problèmes » quand une erreur de validation apparaît (désactivée par défaut).
+  let prevErr = app.errorCount;
+  $effect(() => { const n = app.errorCount; if (n > prevErr && L.acc.autoProblems) layout.reveal('problems'); prevErr = n; });
 
   onMount(() => {
     window.addEventListener('resize', onResize);
@@ -77,7 +80,6 @@
     else if (!typing && e.key === 'Escape') { app.selEnts = []; app.viewNotice = []; }
     else if (e.key === ' ' && !typing && tg.tagName !== 'BUTTON') { e.preventDefault(); app.togglePlay(); }
   }
-  const tabs = [['inspect', 'Inspecteur'], ['dsl', 'DSL'], ['problems', 'Problèmes']] as const;
 </script>
 
 <svelte:window onkeydown={keys} />
@@ -98,6 +100,7 @@
       {#if showLayout}
         <div class="laypop hud" role="group" aria-label="Disposition des vues">
           {#each folds as [k, label]}<label><input type="checkbox" bind:checked={open[k]} onchange={save} /> {label}</label>{/each}
+          <label><input type="checkbox" bind:checked={L.acc.autoProblems} onchange={save} /> Ouvrir Problèmes si une erreur apparaît</label>
           <button onclick={() => { layout.reset(); }}>Réinitialiser la disposition</button>
           <p class="dim">Séparateurs : glisser, flèches, double-clic = taille par défaut.</p>
         </div>
@@ -131,18 +134,7 @@
       <Viewport onbig={(v) => (big = v)} />
     </div>
     <div class="sp sp4" class:closed={!(vpOn && open.panel)}><Splitter vertical={false} bind:value={L.vpH} min={lim.vpH[0]} max={lim.vpH[1]} def={330} label="Hauteur de la vue 3D" onchange={save} /></div>
-    <section class="hud panel" class:closed={!open.panel}>
-      <nav>
-        {#each tabs as [k, label]}
-          <button class:on={app.tab === k} onclick={() => (app.tab = k)}>
-            {label}{#if k === 'problems' && (app.errorCount || app.warnCount)} <span class={app.errorCount ? 'err' : 'warnc'}>({app.errorCount || app.warnCount})</span>{/if}
-          </button>
-        {/each}
-      </nav>
-      <div class="body">
-        {#if app.tab === 'inspect'}<Inspector />{:else if app.tab === 'dsl'}<DslEditor />{:else}<ProblemsPanel />{/if}
-      </div>
-    </section>
+    <section class="hud panel" class:closed={!open.panel} aria-label="Inspecteur, matériaux, DSL et problèmes"><Accordion /></section>
   </div>
 
   <div class="sp sp3" class:closed={!open.tl}><Splitter vertical={false} dir={-1} bind:value={L.tlH} min={lim.tlH[0]} max={lim.tlH[1]} def={210} label="Hauteur de la timeline" onchange={save} /></div>
@@ -177,10 +169,7 @@
   .graph { grid-area: graph; min-height: 0; min-width: 0; overflow: hidden; }
   .right { grid-area: right; min-height: 0; min-width: 0; display: grid; grid-template-rows: var(--rrows); overflow: hidden; }
   .sp4 { min-height: 0; grid-row: 2; } .vpw { grid-row: 1; } .panel { grid-row: 3; }
-  .panel { display: flex; flex-direction: column; min-height: 0; }
-  .panel nav { display: flex; border-bottom: 1px solid var(--line2); } .panel nav button { flex: 1; border: 0; border-radius: 0; background: transparent; min-height: 44px; border-bottom: 2px solid transparent; }
-  .panel nav button.on { border-bottom-color: var(--accent); }
-  .body { overflow: auto; flex: 1; min-height: 0; }
+  .panel { display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; overflow: hidden; }
   .tl { grid-area: tl; min-height: 0; display: grid; } .tl > :global(section) { min-height: 0; }
   .toast { position: fixed; bottom: 230px; left: 50%; transform: translateX(-50%); padding: 8px 16px; z-index: 50; color: var(--accent); }
   @media (max-width: 1000px) {

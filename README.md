@@ -96,6 +96,18 @@ Principe : `window.open('', 'sceneflow-3d')` depuis un clic utilisateur ; la 2e 
 
 Risques : deux contextes WebGL et deux compositeurs (mémoire et GPU), synchronisation du temps de lecture (dérive, il faut un maître d'horloge), latence des gestes (aperçu local puis confirmation), état de sélection concurrent, blocage des pop-ups, `BroadcastChannel` limité à une même origine (le chargement en `file://` peut isoler les origines selon le navigateur), clavier et focus répartis sur deux fenêtres, taille des messages (timeline complète à chaque recompilation : envoyer un diff ou un numéro de révision).
 
+## Colonne de droite en accordéons
+
+La colonne de droite empile quatre sections : **Inspecteur**, **Matériaux**, **DSL** et **Problèmes** (`src/components/Accordion.svelte`, logique pure et testée dans `src/lib/accordion.ts`).
+
+- Plusieurs sections peuvent être ouvertes en même temps. Chaque en-tête est un bouton (`aria-expanded`, `aria-controls`, région étiquetée) et affiche un compteur : élément sélectionné, matériau de la sélection (ou taille de la banque), nombre de nœuds et de liens, erreurs et avertissements.
+- Clavier : Entrée ou Espace ouvre et ferme ; flèches haut et bas, Début et Fin passent d'un en-tête à l'autre ; Alt + flèche haut ou bas déplace la section (boutons ▲ ▼ équivalents). Le réordonnancement se fait donc par boutons et clavier, pas par glisser-déposer.
+- Entre deux sections ouvertes, un séparateur glissable (souris, tactile, flèches, double-clic = hauteur par défaut) transfère la place d'une section à sa voisine, avec un minimum de 80 px. La dernière section ouverte prend le reste ; si les hauteurs préférées dépassent la colonne, les autres rétrécissent.
+- Matériaux et sélection : la section Matériaux agit sur les nœuds Objet de la sélection (vue 3D ou graphe). Un clic applique le matériau en un seul pas d'historique (annulable avec Ctrl+Z). Sans objet sélectionné, la banque se parcourt mais rien n'est modifié. L'inspecteur d'un objet propose « Ouvrir dans Matériaux ».
+- Sélectionner un nœud du graphe ouvre l'Inspecteur. Option dans le menu Disposition (désactivée par défaut) : ouvrir Problèmes quand une erreur de validation apparaît.
+- Sous 1000 px de large : une seule section ouverte à la fois, sans séparateurs.
+- Persistance : état, ordre et hauteurs dans `sceneflow.layout.v1`, au format v2. Un format v1 est migré (tailles conservées, accordéons par défaut) ; un JSON invalide ou un champ erroné retombe sur les valeurs par défaut. « Réinitialiser la disposition » remet aussi les accordéons.
+
 ## Ambiances de rendu cinéma
 
 Le nœud **Caméra** a un paramètre **Ambiance de rendu** (liste, « Standard » par défaut) : un look cinéma par plan. Les 13 ambiances et leurs valeurs numériques sont **reprises de STT (`shared/photo.js`, table `LOOKS`)** dans `src/lib/looks.ts` : Standard, Villeneuve, Nolan IMAX, Kodak 2383, Kubrick 2001, Nolan 35 mm, Noir & blanc, Sépia, Technicolor, Super 8, CRT, VHS, Vision nocturne. La chaîne de rendu est **réécrite et compacte** (`src/lib/lookpass.ts`, dernière passe du compositeur three.js) ; elle s'applique **dans le cadre du viewport** (y compris détaché en panneau flottant ou en plein écran), jamais au reste de l'interface.
@@ -109,7 +121,7 @@ Le nœud **Caméra** a un paramètre **Ambiance de rendu** (liste, « Standard �
 
 ## Vérification de bout en bout (navigateur headless)
 
-Trois scripts dans `tests/e2e/` (`manipulation.py`, `disposition.py`, `ambiances.py`) pilotent Chrome via Playwright (Python) sur `dist/index.html?debug` : `npm run build` puis `python3 tests/e2e/<script>.py` (Playwright Python, `/usr/bin/google-chrome`, rendu logiciel SwiftShader). Il lit la disposition depuis `localStorage` pour obtenir un viewport d'au moins 800 × 450, mesure l'écart moyen de pixels entre Standard et chaque ambiance (le test échoue si une ambiance donne la même image que Standard), vérifie le fondu, la vue d'édition, le panneau flottant, le plein écran et le redimensionnement, et écrit les captures `shots/ambiance_*.png`. Les crochets `window.__app` et `window.__stage` n'existent qu'avec `?debug`. Le rendu est logiciel (SwiftShader) : les temps ne sont pas représentatifs d'un GPU.
+Quatre scripts dans `tests/e2e/` (`manipulation.py`, `disposition.py`, `ambiances.py`, `accordeons.py`) pilotent Chrome via Playwright (Python) sur `dist/index.html?debug` : `npm run build` puis `python3 tests/e2e/<script>.py` (Playwright Python, `/usr/bin/google-chrome`, rendu logiciel SwiftShader). Il lit la disposition depuis `localStorage` pour obtenir un viewport d'au moins 800 × 450, mesure l'écart moyen de pixels entre Standard et chaque ambiance (le test échoue si une ambiance donne la même image que Standard), vérifie le fondu, la vue d'édition, le panneau flottant, le plein écran et le redimensionnement, et écrit les captures `shots/ambiance_*.png`. `accordeons.py` écrit les captures `shots/acc_*.png`. Les crochets `window.__app` et `window.__stage` n'existent qu'avec `?debug`. Le rendu est logiciel (SwiftShader) : les temps ne sont pas représentatifs d'un GPU.
 
 ## Limites connues
 

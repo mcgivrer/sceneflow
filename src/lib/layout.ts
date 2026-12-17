@@ -1,5 +1,8 @@
-// Disposition des vues : tailles, repli, panneau flottant. Logique pure (testée), sans DOM.
-export const LAYOUT_VERSION = 1;
+// Disposition des vues : tailles, repli, panneau flottant, accordéons. Logique pure (testée), sans DOM.
+import { DEFAULT_ACC, normalizeAcc } from './accordion';
+import type { Acc } from './accordion';
+/** v2 : ajoute `acc` (accordéons de la colonne de droite). Les v1 sont migrées à la lecture. */
+export const LAYOUT_VERSION = 2;
 export interface FloatRect { x: number; y: number; w: number; h: number; }
 export interface OpenState { pal: boolean; graph: boolean; vp: boolean; panel: boolean; tl: boolean; }
 export interface Layout {
@@ -7,11 +10,13 @@ export interface Layout {
   palW: number; rightW: number; tlH: number; vpH: number;
   open: OpenState;
   float: { on: boolean; full: boolean; rect: FloatRect };
+  acc: Acc;
 }
 export const DEFAULT_LAYOUT: Layout = {
   v: LAYOUT_VERSION, palW: 180, rightW: 430, tlH: 210, vpH: 330,
   open: { pal: true, graph: true, vp: true, panel: true, tl: true },
-  float: { on: false, full: false, rect: { x: 120, y: 90, w: 640, h: 460 } }
+  float: { on: false, full: false, rect: { x: 120, y: 90, w: 640, h: 460 } },
+  acc: DEFAULT_ACC
 };
 export const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 export const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(Math.max(min, max), v));
@@ -55,7 +60,7 @@ export function normalizeLayout(raw: unknown, vw = 1600, vh = 900): Layout {
   const d = clone(DEFAULT_LAYOUT);
   if (!raw || typeof raw !== 'object') return d;
   const r = raw as Record<string, any>;
-  if (r.v !== LAYOUT_VERSION) return d;
+  if (r.v !== 1 && r.v !== LAYOUT_VERSION) return d;
   const lim = limits(vw, vh, { palW: num(r.palW, d.palW), rightW: num(r.rightW, d.rightW) });
   const o = (r.open ?? {}) as Record<string, unknown>;
   const f = (r.float ?? {}) as Record<string, any>;
@@ -65,7 +70,8 @@ export function normalizeLayout(raw: unknown, vw = 1600, vh = 900): Layout {
     palW: clamp(num(r.palW, d.palW), ...lim.palW), rightW: clamp(num(r.rightW, d.rightW), ...lim.rightW),
     tlH: clamp(num(r.tlH, d.tlH), ...lim.tlH), vpH: clamp(num(r.vpH, d.vpH), ...lim.vpH),
     open: { pal: o.pal !== false, graph: o.graph !== false, vp: o.vp !== false, panel: o.panel !== false, tl: o.tl !== false },
-    float: { on: f.on === true, full: f.full === true, rect: clampRect({ x: num(rect.x, d.float.rect.x), y: num(rect.y, d.float.rect.y), w: num(rect.w, d.float.rect.w), h: num(rect.h, d.float.rect.h) }, vw, vh) }
+    float: { on: f.on === true, full: f.full === true, rect: clampRect({ x: num(rect.x, d.float.rect.x), y: num(rect.y, d.float.rect.y), w: num(rect.w, d.float.rect.w), h: num(rect.h, d.float.rect.h) }, vw, vh) },
+    acc: r.v === 1 ? clone(DEFAULT_ACC) : normalizeAcc(r.acc)
   };
   return out;
 }

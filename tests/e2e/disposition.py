@@ -91,7 +91,7 @@ with sync_playwright() as p:
     s2=pg.locator('.sp2 .spl'); s2.focus(); w1=rw(); pg.keyboard.press('ArrowLeft'); W(200); check('clavier : flèche gauche agrandit', rw()>=w1+15, f'{w1:.0f}->{rw():.0f}')
     pg.keyboard.press('Shift+ArrowRight'); W(200); check('clavier : Maj+flèche pas large', rw()<=w1-40, f'{rw():.0f}')
     # persistance
-    W(500); saved=pg.evaluate("JSON.parse(localStorage.getItem('sceneflow.layout.v1'))"); check('disposition enregistrée (version 1)', saved and saved['v']==1, json.dumps(saved)[:120])
+    W(500); saved=pg.evaluate("JSON.parse(localStorage.getItem('sceneflow.layout.v1'))"); check('disposition enregistrée (format v2, avec accordéons)', saved and saved['v']==2 and 'acc' in saved, json.dumps(saved)[:120])
     wsave=rw(); pg.reload(); pg.wait_for_timeout(1800); check('disposition relue après rechargement', abs(rw()-wsave)<2, f'{wsave:.0f} vs {rw():.0f}')
     # double-clic = défaut
     sp=pg.locator('.sp2 .spl'); sp.dblclick(); W(300); check('double-clic : taille par défaut (430)', abs(rw()-430)<2, f'{rw():.0f}')

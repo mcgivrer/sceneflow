@@ -4,7 +4,8 @@
   import { KINDS, LABELS, EASES, DEFAULT_SCRIPT } from '../lib/catalog';
   import type { ParamSpec } from '../lib/catalog';
   import type { ParamValue, Scalar } from '../lib/types';
-  import MaterialEditor from './MaterialEditor.svelte';
+  import { layout } from '../lib/layout.svelte';
+  import { materialDef } from '../lib/materials';
 
   const node = $derived(app.node(app.selNode));
   const spec = $derived(node ? KINDS[node.type] : undefined);
@@ -94,7 +95,10 @@
           <div class="row"><input type="color" value={typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : '#888888'} oninput={(e) => setParam(p.key, e.currentTarget.value)} />
             <input value={show(v as Scalar)} onchange={(e) => setParam(p.key, e.currentTarget.value)} /></div>
         {:else if p.kind === 'select' && p.key === 'material' && node.type === 'object'}
-          <MaterialEditor value={String(v)} color={typeof node.params.color === 'string' && !node.params.color.startsWith('=') ? node.params.color : undefined} onpick={(id) => setParam('material', id)} />
+          <div class="row between matrow">
+            <span><b>{materialDef(String(v)).label}</b> <span class="dim">· {String(v)}</span></span>
+            <button class="mini" onclick={() => layout.reveal('mat')} title="Choisir, appliquer ou personnaliser le matériau dans la section Matériaux">Ouvrir dans Matériaux</button>
+          </div>
         {:else if p.kind === 'select'}
           <select value={String(v)} onchange={(e) => setParam(p.key, e.currentTarget.value)}>
             {#each p.options ?? [] as o}<option value={o}>{optLabel(o)}</option>{/each}
@@ -152,7 +156,7 @@
   .help { margin: 0; font-size: 12px; } .hint { font-size: 11px; margin: 0; }
   ul.help { padding-left: 18px; display: grid; gap: 4px; }
   .fld2 { display: grid; gap: 4px; } .lab { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
-  .mini { min-height: 24px; padding: 0 8px; font-size: 11px; }
+  .mini { min-height: 24px; padding: 0 8px; font-size: 11px; } .matrow { gap: 8px; flex-wrap: wrap; }
   .unset { text-align: left; color: var(--dim); border-style: dashed; min-height: 34px; }
   .code { font-size: 12px; min-height: 150px; overflow: auto; background: #04080c; }
   .exe { border-top: 1px solid var(--line2); padding-top: 8px; display: grid; gap: 2px; font-size: 12px; }

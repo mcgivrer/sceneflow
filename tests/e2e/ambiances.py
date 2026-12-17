@@ -93,7 +93,8 @@ with sync_playwright() as p:
     pg.evaluate("__stage.renderer.setPixelRatio(2); __stage.resize()"); W(1200)
     check('resize() relit le pixel ratio, pass synchronisé (dpr headless = 1)', pg.evaluate(sync))
     # --- DSL
-    pg.click('nav button:has-text("DSL")'); W(500)
+    if pg.locator('#acch-dsl').get_attribute('aria-expanded') != 'true': pg.click('#acch-dsl')   # accordéon DSL (lot 5b)
+    W(500)
     txt = pg.locator('.dsl textarea').first.input_value(); check('DSL YAML contient ambiance', 'ambiance: nb' in txt)
     print('erreurs console:', [e for e in errs if 'GL Driver' not in e][:3])
     ko = [x[0] for x in res if not x[1]]; print('RESULT', len(res) - len(ko), '/', len(res), 'KO:', ko)

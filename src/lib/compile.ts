@@ -5,6 +5,7 @@ import { validate, linkId } from './validate';
 import { DEFAULT_LOOK, isLook } from './looks';
 import { evalExpr, isExpr, exprBody, makeMath } from './expr';
 import type { Scope } from './expr';
+import { timeLook, WIND_MS, WIND_LEVELS, WEATHER_WIND } from './skysim';
 import {
   CAM_DEFAULT, ENV_DEFAULT, SEASON_PRESETS, TIME_PRESETS, WEATHER_PRESETS, pickWeather, addV, ease as easeFn, evalTrack,
   hashStr, hexToRgb, isNum, isVec, mulberry32, scaleV, subV
@@ -262,8 +263,19 @@ export function compile(g: Graph, seed: number = g.seed, opt: CompileOptions = {
         const season = str(P.season, 'summer');
         let wx = str(P.weather, '');
         if (wx === 'auto') wx = pickWeather(season, rand);          // tirage déterministe (graine)
-        apply(TIME_PRESETS[str(P.time, '')]);
-        apply(WEATHER_PRESETS[wx]);
+        const given = (v: ParamValue | undefined) => v !== null && v !== undefined && v !== '';
+        // heure précise : le soleil suit l'astronomie (skysim) ; sinon préréglage d'heure
+        const hour = given(P.hour) ? num(P.hour, NaN) : NaN;
+        apply(Number.isFinite(hour) ? timeLook(Math.min(24, Math.max(0, hour)), season) : TIME_PRESETS[str(P.time, '')]);
+        const wtab = WEATHER_PRESETS[wx] ? { ...WEATHER_PRESETS[wx] } : undefined;
+        if (wtab) {
+          if (given(P.cloud)) wtab.cloud = Math.min(1, Math.max(0, num(P.cloud, wtab.cloud)));
+          if (given(P.intensity)) { const k = Math.min(1.6, Math.max(0, num(P.intensity, 1))); wtab.rain *= k; wtab.snow *= k; }
+        }
+        apply(wtab);
+        // vent : celui qu'on demande, sinon le vent habituel de la météo (m/s ; pousse nuages et précipitations)
+        const wn = str(P.wind, 'auto');
+        apply({ wind: WIND_MS[WIND_LEVELS.includes(wn as never) ? wn : (WEATHER_WIND[wx] ?? 'calm')] });
         apply(SEASON_PRESETS[season]);
         void eid;
         doneExec();

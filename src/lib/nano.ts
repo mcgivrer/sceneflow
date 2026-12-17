@@ -1,7 +1,7 @@
 // Intention → graphe (Gemini Nano via Prompt API, ou MODE DÉMO par mots-clés) + retouches.
 // Règle : Nano n'écrit JAMAIS de JS. Les schémas n'ont aucun champ de code, et applyOps refuse « code ».
 import type { Graph, LinkDef, NodeDef, NodeKind, ParamValue } from './types';
-import { KINDS, SHAPES, MATERIALS, PRESETS, TIMES, WEATHERS, SEASONS, LABELS } from './catalog';
+import { KINDS, SHAPES, MATERIALS, PRESETS, TIMES, WEATHERS, WINDS, SEASONS, LABELS } from './catalog';
 import { INTENT_SCHEMA, OPS_SCHEMA, autoLayout } from './dsl';
 import { DEFAULT_LOOK, LOOK_IDS, isLook, lookFromText } from './looks';
 
@@ -23,6 +23,8 @@ export async function nanoStatus(): Promise<NanoState> {
 export interface IntentObject { nom: string; forme: string; materiau?: string; couleur?: string; position?: number[]; quantite?: number; }
 export interface Intent {
   titre?: string; decor: string; heure: string; meteo: string; saison?: string;
+  vent?: string;                               // 'auto' | 'calm' | 'breeze' | 'gale'
+  heureExacte?: number; intensite?: number;    // mode démo seulement (Nano ne produit que des valeurs de catalogue)
   objets: IntentObject[]; camera?: string; ambiance?: string;
 }
 
@@ -45,7 +47,7 @@ export function sanitizeIntent(raw: any): Intent {
   }
   return {
     titre: typeof raw?.titre === 'string' ? raw.titre.slice(0, 60) : undefined,
-    decor: pick(raw?.decor, PRESETS, 'sf-street'), heure: pick(raw?.heure, TIMES, 'day'), meteo: pick(raw?.meteo, WEATHERS, 'clear'), saison: pick(raw?.saison, SEASONS, 'summer'),
+    decor: pick(raw?.decor, PRESETS, 'sf-street'), heure: pick(raw?.heure, TIMES, 'day'), meteo: pick(raw?.meteo, WEATHERS, 'clear'), saison: pick(raw?.saison, SEASONS, 'summer'), vent: pick(raw?.vent, WINDS, 'auto'),
     objets, camera: pick(raw?.camera, CAMS, 'fixe'), ambiance: pick(raw?.ambiance, LOOK_IDS, DEFAULT_LOOK)
   };
 }
@@ -76,7 +78,10 @@ export function intentToGraph(intent: Intent): Graph {
   let tail = add({ id: 'start', type: 'start', params: {} }).id;
   let tailLink: Partial<LinkDef> = {};
   const chain = (id: string) => { g.links.push({ from: tail, to: id, ...tailLink }); tailLink = {}; tail = id; };
-  const env = add(newNode(g, 'environment', { preset: intent.decor, time: intent.heure, weather: intent.meteo, season: intent.saison ?? 'summer' }, 'Environnement', 'env'));
+  const envParams: Record<string, ParamValue> = { preset: intent.decor, time: intent.heure, weather: intent.meteo, season: intent.saison ?? 'summer', wind: intent.vent ?? 'auto' };
+  if (typeof intent.heureExacte === 'number') envParams.hour = intent.heureExacte;
+  if (typeof intent.intensite === 'number') envParams.intensity = intent.intensite;
+  const env = add(newNode(g, 'environment', envParams, 'Environnement', 'env'));
   chain(env.id);
   const m = intent.objets.length;
   intent.objets.forEach((o, idx) => {
@@ -142,6 +147,23 @@ const COLOR_WORDS: Record<string, string> = {
   violet: '#8a5cd6', blanc: '#e8e8ea', noir: '#1c1d21', gris: '#8a8f98', cyan: '#35d0e0', magenta: '#ff2fb3'
 };
 
+// mots-clés du mode démo pour le vent, l'heure précise et l'intensité des précipitations (texte déjà sans accents ni majuscules)
+const windFromText = (s: string): string | undefined =>
+  /sans vent|vent calme|pas de vent|air calme|calme plat/.test(s) ? 'calm'
+    : /vent (violent|fort|tres fort|de tempete)|rafales?|bourrasques?|ouragan|beaucoup de vent|tempete/.test(s) ? 'gale'
+      : /brise|petit vent|vent leger|vent modere|un peu de vent|du vent|avec du vent/.test(s) ? 'breeze' : undefined;
+const hourFromText = (s: string): number | undefined => {
+  if (/\bminuit\b/.test(s)) return 0;
+  if (/\bmidi\b/.test(s)) return 12;
+  const m = /(?:^|[^0-9:])(\d{1,2})\s?(?:h|:)\s?(\d{2})?(?![a-z0-9])/.exec(s);
+  if (!m) return undefined;
+  const h = parseInt(m[1], 10), mn = m[2] ? parseInt(m[2], 10) : 0;
+  return h <= 24 && mn < 60 ? Math.round((h + mn / 60) * 100) / 100 : undefined;
+};
+const intensityFromText = (s: string): number | undefined =>
+  /battante|forte pluie|pluie forte|pluie violente|diluvienne|torrentielle|abondante|forte neige|neige epaisse/.test(s) ? 1.4
+    : /\bfine\b|legere|faible|bruine|petite pluie|quelques flocons|quelques gouttes/.test(s) ? 0.4 : undefined;
+
 export function demoIntent(text: string): Intent {
   const s = strip(text);
   const decor = /\bplace\b|esplanade|plaza|parvis/.test(s) ? 'plaza' : /desert|dune|sable/.test(s) ? 'desert' : /foret|sous-bois|arbres/.test(s) ? 'forest'
@@ -149,8 +171,10 @@ export function demoIntent(text: string): Intent {
     : /interieur|salon|chambre|appartement/.test(s) ? 'interior' : /studio/.test(s) ? 'studio' : 'sf-street';
   const saison = /printemps|spring/.test(s) ? 'spring' : /\bete\b|summer/.test(s) ? 'summer' : /automne|autumn|feuilles mortes/.test(s) ? 'autumn' : /hiver|winter|enneig/.test(s) ? 'winter' : 'summer';
   const heure = /nuit|night|minuit|neon/.test(s) ? 'night' : /aube|lever du soleil|dawn/.test(s) ? 'dawn' : /crepuscule|coucher|dusk/.test(s) ? 'dusk' : /\bjour\b|midi|day|matin|soleil/.test(s) ? 'day' : decor === 'sf-street' ? 'night' : 'day';
-  const meteo = /orage|eclair|tonnerre|storm/.test(s) ? 'storm' : /neige|snow|enneig/.test(s) ? 'snow' : /pluie|pleut|pluvieux|rain|averse/.test(s) ? 'rain'
+  const meteo = /blizzard|tempete de neige|tempete neigeuse/.test(s) ? 'blizzard' : /orage|eclair|tonnerre|storm/.test(s) ? 'storm' : /neige|snow|enneig/.test(s) ? 'snow' : /pluie|pleut|pluvieux|rain|averse/.test(s) ? 'rain'
     : /brouillard|brume|fog/.test(s) ? 'fog' : /nuageux|nuages|couvert|cloudy/.test(s) ? 'cloudy' : /selon la saison|meteo aleatoire/.test(s) ? 'auto' : 'clear';
+  const vent = windFromText(s) ?? 'auto';
+  const heureExacte = hourFromText(s), intensite = intensityFromText(s);
   const objets: IntentObject[] = [];
   for (const [re, forme, nom] of OBJ_WORDS) {
     const m = re.exec(s);
@@ -165,11 +189,14 @@ export function demoIntent(text: string): Intent {
   }
   if (!objets.length) objets.push({ nom: 'Personnage', forme: 'character', quantite: 1 });
   const camera = /contre-?plong/.test(s) ? 'contre-plongee' : /plong/.test(s) ? 'plongee' : /orbite|tourne autour|360/.test(s) ? 'orbite' : /travelling|traveling|avance|suit/.test(s) ? 'travelling' : 'fixe';
-  return { titre: text.trim().slice(0, 48) || 'Scène', decor, heure, meteo, saison, objets, camera, ambiance: lookFromText(s) ?? DEFAULT_LOOK };
+  const out: Intent = { titre: text.trim().slice(0, 48) || 'Scène', decor, heure, meteo, saison, vent, objets, camera, ambiance: lookFromText(s) ?? DEFAULT_LOOK };
+  if (heureExacte !== undefined) out.heureExacte = heureExacte;
+  if (intensite !== undefined) out.intensite = intensite;
+  return out;
 }
 
 const INTENT_SYSTEM = `Tu es l'assistant d'un éditeur de scènes 3D. Réponds uniquement par un objet JSON conforme au schéma.
-Choisis le décor, l'heure et la météo parmi les valeurs autorisées, liste les objets (forme du catalogue, quantité), le mouvement de caméra et, si demandé, l'ambiance de rendu.
+Choisis le décor, l'heure, la météo et le vent parmi les valeurs autorisées, liste les objets (forme du catalogue, quantité), le mouvement de caméra et, si demandé, l'ambiance de rendu.
 N'écris jamais de code.`;
 
 /** Options d'un appel LLM : annulation et durée minimale (le mode démo simule ~800 ms pour que l'état « occupé » soit visible). */
@@ -333,13 +360,17 @@ export function demoOps(text: string, g: Graph): Op[] {
   const s = strip(text);
   const ops: Op[] = [];
   const env = g.nodes.find((n) => n.type === 'environment');
-  const setEnv = (cle: string, valeur: string) => { if (env) ops.push({ op: 'regler', noeud: env.id, cle, valeur }); };
-  if (/orage|eclair|tonnerre/.test(s)) setEnv('weather', 'storm');
+  const setEnv = (cle: string, valeur: string | number) => { if (env) ops.push({ op: 'regler', noeud: env.id, cle, valeur }); };
+  if (/blizzard|tempete de neige|tempete neigeuse/.test(s)) setEnv('weather', 'blizzard');
+  else if (/orage|eclair|tonnerre/.test(s)) setEnv('weather', 'storm');
   else if (/neige/.test(s)) setEnv('weather', 'snow');
   else if (/pluie|pleut|rain/.test(s)) setEnv('weather', 'rain');
   else if (/brouillard|brume/.test(s)) setEnv('weather', 'fog');
   else if (/nuageux|nuages|couvert/.test(s)) setEnv('weather', 'cloudy');
   else if (/degage|beau temps|sans pluie|plus de pluie|arrete la pluie/.test(s)) setEnv('weather', 'clear');
+  const wnd = windFromText(s); if (wnd) setEnv('wind', wnd);
+  const hr = hourFromText(s); if (hr !== undefined) setEnv('hour', hr);
+  const itn = intensityFromText(s); if (itn !== undefined) setEnv('intensity', itn);
   if (/printemps/.test(s)) setEnv('season', 'spring'); else if (/\bete\b/.test(s)) setEnv('season', 'summer');
   else if (/automne/.test(s)) setEnv('season', 'autumn'); else if (/hiver/.test(s)) setEnv('season', 'winter');
   if (/\bnuit\b/.test(s)) setEnv('time', 'night');

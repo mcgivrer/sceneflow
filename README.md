@@ -66,12 +66,30 @@ Gemini Nano nécessite un Chrome récent (API Prompt, desktop), environ 22 Go d'
 
 - **Matériaux** : ~60 matériaux procéduraux en 9 familles (`src/lib/materials.ts`), sans texture externe (reliefs générés par canvas, `proctex.ts`). L'inspecteur d'un nœud Objet propose un sélecteur par famille avec vignettes, et la création de matériaux personnalisés, sérialisés dans le DSL sous `materials:`.
 - **Environnements** : sf-street, plaza, desert, forest, beach, mountain, medieval, studio, interior.
-- **Météo** : clear, cloudy, fog, rain, storm (éclairs), snow, auto (tirage déterministe pondéré par la saison, selon la graine).
+- **Météo** : clear, cloudy, fog, rain, storm (éclairs), snow, blizzard (tempête de neige), auto (tirage déterministe pondéré par la saison, selon la graine).
 - **Saisons** : spring, summer, autumn, winter (feuillage, sol, neige, lumière) ; le nœud Environnement fond d'une saison à l'autre sur sa durée. Pluie, neige et éclairs sont pilotés par le temps de la timeline.
 
 ### Coût des ombres de lampes ponctuelles
 
 Chaque lampe ponctuelle qui projette une ombre exige une cube shadow map : **6 rendus de la scène par image**, à la résolution choisie (256, 512 ou 1024 px par face). Le budget (0, 1, 2 ou 4 lampes) retient les lampes les plus fortes de la timeline ; par défaut 2 lampes à 512 px. Le soleil/la lune et les projecteurs gardent leur ombre propre.
+
+## Ciel et météo (portage de STT)
+
+Le ciel et la météo reprennent les modèles de la démo `inc-demo` du jeu **STT** (dépôt `mcgivrer/stt`, propriété de l'auteur ; sources lues, jamais modifiées) : fichier **`shared/inc-core.js`** (`ATMO_GLSL`, `CLOUD_GLSL`, `VNOISE_GLSL`, maillage du ciel, `SKY_PRESETS`/`skyAstro`/`updateSky`/`skyFog`, `WX`/`WINDS`/`updateWeather`, `PRECIP_VERT`/`PRECIP_FRAG`/`makePrecip`, `boltMat`/`strike`). Ce n'est pas une copie du fichier (15 000 lignes) mais un **portage** en trois modules, crédités dans leur en-tête :
+
+- `src/lib/skysim.ts` (pur, sans three.js ni DOM) : position du soleil (latitude 48,86°, déclinaison selon la saison, durée du jour), facteurs jour/crépuscule, couleurs du ciel, diffusion Rayleigh + Mie (`atmoJS`), couleur de brume, vent (vitesse à rafales, direction qui tourne, chemin intégré), sol mouillé et couverture de neige (`GroundSim`, intégration par pas de 0,5 s mise en cache : fonction pure de la timeline), tracé des éclairs (`boltStrike`).
+- `src/lib/skyshader.ts` (three.js) : shader du ciel (atmosphère, embrasement du couchant, halo et disque du soleil, étoiles, plafond nuageux fractal poussé par le vent, lueur des éclairs), précipitations instanciées avec flou de bougé (16 000 gouttes, 22 000 flocons), ruban d'éclair orienté vers la caméra.
+- `src/lib/stage.ts` : branchement (uniformes partagés entre le ciel visible et celui de l'éclairage PMREM, brume `FogExp2` teintée par le ciel, sol mouillé/enneigé).
+
+**Paramètres du nœud Environnement** (tous optionnels, anciennes valeurs inchangées) : `hour` (0 à 24, remplace `time` ; le soleil suit l'astronomie), `cloud` (couverture 0 à 1), `wind` (auto / calm / breeze / gale ; auto suit la météo), `intensity` (0 à 1,6, multiplie pluie et neige). Météo `blizzard` ajoutée. Déclarés dans le catalogue, `validate.ts` (avertissement hors bornes), les schémas de `dsl.ts` (énumérations fermées, sans `maxLength` ; Nano ne choisit que `vent`) et le mode démo (« blizzard », « tempête de neige », « vent », « à 18h30 », « minuit », « battante »). Nano ne produit jamais de JavaScript.
+
+**Déterminisme** : aucune horloge ni `Math.random` ; vent, nuages, gouttes, sol et éclairs dépendent de la graine et du temps de la timeline (tests : même image au même instant, décalage des nuages identique en revenant en arrière).
+
+**Qualité** (Options du viewport, « Qualité du ciel et de la météo ») : haute (100 % des particules, nuages à 4 octaves), moyenne (50 %), basse (25 %, 2 octaves de bruit de nuages).
+
+- **Non repris de STT** : reflets de flaques (caméra miroir), brume en hauteur et lueur de ville (pas de ville), lumières de nuit des quartiers, caméra de pluie sur l'objectif. Pas de météo « zones » ni de vent par rafale individuelle sur les arbres.
+- **Ajouts SceneFlow (absents de STT)** : la **lune** et ses phases (période synodique de 29,53 jours selon la saison), `hour` continu, `intensity`, `blizzard`.
+- Limites : l'heure `hour` interpole des valeurs dérivées entre nœuds, ce n'est pas une piste continue ; les mesures de coût ne sont qu'indicatives (SwiftShader).
 
 ## Manipulation 3D
 
@@ -121,11 +139,11 @@ Le nœud **Caméra** a un paramètre **Ambiance de rendu** (liste, « Standard �
 
 ## Vérification de bout en bout (navigateur headless)
 
-Quatre scripts dans `tests/e2e/` (`manipulation.py`, `disposition.py`, `ambiances.py`, `accordeons.py`) pilotent Chrome via Playwright (Python) sur `dist/index.html?debug` : `npm run build` puis `python3 tests/e2e/<script>.py` (Playwright Python, `/usr/bin/google-chrome`, rendu logiciel SwiftShader). Il lit la disposition depuis `localStorage` pour obtenir un viewport d'au moins 800 × 450, mesure l'écart moyen de pixels entre Standard et chaque ambiance (le test échoue si une ambiance donne la même image que Standard), vérifie le fondu, la vue d'édition, le panneau flottant, le plein écran et le redimensionnement, et écrit les captures `shots/ambiance_*.png`. `accordeons.py` écrit les captures `shots/acc_*.png`. Les crochets `window.__app` et `window.__stage` n'existent qu'avec `?debug`. Le rendu est logiciel (SwiftShader) : les temps ne sont pas représentatifs d'un GPU.
+Cinq scripts dans `tests/e2e/` (`manipulation.py`, `disposition.py`, `ambiances.py`, `accordeons.py`, `ciel_meteo.py`) pilotent Chrome via Playwright (Python) sur `dist/index.html?debug` : `npm run build` puis `python3 tests/e2e/<script>.py` (Playwright Python, `/usr/bin/google-chrome`, rendu logiciel SwiftShader). Il lit la disposition depuis `localStorage` pour obtenir un viewport d'au moins 800 × 450, mesure l'écart moyen de pixels entre Standard et chaque ambiance (le test échoue si une ambiance donne la même image que Standard), vérifie le fondu, la vue d'édition, le panneau flottant, le plein écran et le redimensionnement, et écrit les captures `shots/ambiance_*.png`. `accordeons.py` écrit les captures `shots/acc_*.png` ; `ciel_meteo.py` écrit `shots/ciel_*.png` (jour, aube, crépuscule, nuit, lune, nuages, pluie, neige, blizzard, brouillard, orage, chacun vu de face et vers le ciel) et compare les qualités. Les crochets `window.__app` et `window.__stage` n'existent qu'avec `?debug`. Le rendu est logiciel (SwiftShader) : les temps ne sont pas représentatifs d'un GPU.
 
 ## Limites connues
 
-Les performances sur GPU réel ne sont pas mesurées (captures faites en rendu logiciel) ; le chemin Gemini Nano réel et le Web Worker n'ont pas été exercés en test ; les nuages sont des sprites doux (pas de volumétrie) ; l'intérieur ne bloque pas la lumière du soleil ; ajouter `?debug` à l'URL expose `window.__app` et `window.__stage`.
+Les performances sur GPU réel ne sont pas mesurées (captures faites en rendu logiciel) ; le chemin Gemini Nano réel et le Web Worker n'ont pas été exercés en test ; les nuages sont un plafond fractal (pas de volumétrie) ; l'intérieur ne bloque pas la lumière du soleil ; ajouter `?debug` à l'URL expose `window.__app` et `window.__stage`.
 
 ## Feuille de route
 

@@ -2,7 +2,7 @@
 import YAML from 'yaml';
 import type { Graph, LinkDef, NodeDef, NodeKind, ParamValue } from './types';
 import { sanitizeMaterial, FAMILIES, BUMP_KINDS } from './materials';
-import { KINDS, SHAPES, MATERIALS, PRESETS, TIMES, WEATHERS, SEASONS, EASES } from './catalog';
+import { KINDS, SHAPES, MATERIALS, PRESETS, TIMES, WEATHERS, WINDS, SEASONS, EASES } from './catalog';
 import { LOOK_IDS } from './looks';
 
 const RESERVED = new Set(['type', 'name', 'duration', 'ease', 'code']);
@@ -221,6 +221,7 @@ export const INTENT_SCHEMA: Record<string, unknown> = {
     decor: { type: 'string', enum: PRESETS },
     heure: { type: 'string', enum: TIMES },
     meteo: { type: 'string', enum: WEATHERS },
+    vent: { type: 'string', enum: WINDS, description: 'vent : auto = celui de la météo' },
     saison: { type: 'string', enum: SEASONS },
     objets: {
       type: 'array',

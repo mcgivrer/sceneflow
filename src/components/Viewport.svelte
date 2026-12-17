@@ -93,6 +93,8 @@
         <select bind:value={app.opts.pointShadows}>{#each [0, 1, 2, 4] as n}<option value={n}>{n === 0 ? 'aucune' : n + ' lampe' + (n > 1 ? 's' : '')}</option>{/each}</select></label>
       <label>Résolution des ombres
         <select bind:value={app.opts.shadowRes}>{#each [256, 512, 1024] as n}<option value={n}>{n} px</option>{/each}</select></label>
+      <label>Qualité du ciel et de la météo
+        <select bind:value={app.opts.skyQuality}><option value="high">haute</option><option value="medium">moyenne</option><option value="low">basse</option></select></label>
       <p class="dim">Coût : chaque lampe à ombre = 6 rendus de scène par image (cube shadow map) ; commencer à 2 lampes / 512 px.</p>
       <p class="dim">Trait/Face ignorent ces options ; Ombre force les ombres ; Matériau et Rendu les respectent (bloom : Rendu seulement).</p>
     </div>

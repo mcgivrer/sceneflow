@@ -86,10 +86,10 @@ export function truncateAfter(keys: Key[], t: number): Ease | undefined {
 
 // ─── Préréglages d'environnement ───────────────────────────────
 export const TIME_PRESETS: Record<string, Record<string, number | number[]>> = {
-  dawn:  { sun: 7,  sunAz: 60,  sunColor: [1, 0.66, 0.46], sunInt: 2.2, skyTop: [0.28, 0.36, 0.6],  skyBottom: [1, 0.7, 0.52],   ambient: 0.45, exposure: 1.0 },
-  day:   { sun: 52, sunAz: 20, sunColor: [1, 0.96, 0.9],  sunInt: 3.4, skyTop: [0.2, 0.44, 0.86], skyBottom: [0.74, 0.85, 0.96], ambient: 0.7,  exposure: 0.85 },
-  dusk:  { sun: 5,  sunAz: 305, sunColor: [1, 0.48, 0.26], sunInt: 2.0, skyTop: [0.18, 0.13, 0.36], skyBottom: [0.98, 0.46, 0.32], ambient: 0.38, exposure: 1.05 },
-  night: { sun: 38, sunAz: 30, sunColor: [0.55, 0.66, 1],  sunInt: 0.55, skyTop: [0.01, 0.015, 0.045], skyBottom: [0.05, 0.07, 0.14], ambient: 0.3, exposure: 1.25 }
+  dawn:  { sun: 7,  sunAz: 60,  sunColor: [1, 0.66, 0.46], sunInt: 2.2, skyTop: [0.28, 0.36, 0.6],  skyBottom: [1, 0.7, 0.52],   ambient: 0.45, exposure: 1.0, night: 0 },
+  day:   { sun: 52, sunAz: 20, sunColor: [1, 0.96, 0.9],  sunInt: 3.4, skyTop: [0.2, 0.44, 0.86], skyBottom: [0.74, 0.85, 0.96], ambient: 0.7,  exposure: 0.85, night: 0 },
+  dusk:  { sun: 5,  sunAz: 305, sunColor: [1, 0.48, 0.26], sunInt: 2.0, skyTop: [0.18, 0.13, 0.36], skyBottom: [0.98, 0.46, 0.32], ambient: 0.38, exposure: 1.05, night: 0 },
+  night: { sun: 38, sunAz: 30, sunColor: [0.55, 0.66, 1],  sunInt: 0.55, skyTop: [0.01, 0.015, 0.045], skyBottom: [0.05, 0.07, 0.14], ambient: 0.3, exposure: 1.25, night: 1 }
 };
 export const WEATHER_PRESETS: Record<string, Record<string, number>> = {
   clear:  { fog: 0.004, rain: 0,   wet: 0,    cloud: 0.1,  snow: 0, storm: 0 },
@@ -97,14 +97,16 @@ export const WEATHER_PRESETS: Record<string, Record<string, number>> = {
   fog:    { fog: 0.07,  rain: 0,   wet: 0.35, cloud: 0.5,  snow: 0, storm: 0 },
   rain:   { fog: 0.022, rain: 1,   wet: 1,    cloud: 0.9,  snow: 0, storm: 0 },
   storm:  { fog: 0.03,  rain: 1.4, wet: 1,    cloud: 1,    snow: 0, storm: 1 },
-  snow:   { fog: 0.03,  rain: 0,   wet: 0.15, cloud: 0.8,  snow: 1, storm: 0 }
+  snow:   { fog: 0.03,  rain: 0,   wet: 0.15, cloud: 0.8,  snow: 1, storm: 0 },
+  // tempête de neige (WX.blizzard de STT : neige 1, brume forte, couverture totale)
+  blizzard: { fog: 0.06, rain: 0, wet: 0.15, cloud: 1, snow: 1.6, storm: 0 }
 };
 /** Saison : feuillage (couleur, densité), teinte du sol herbeux, couverture de neige de base, éclairage solaire. */
 export const SEASON_PRESETS: Record<string, Record<string, number | number[]>> = {
-  spring: { foliage: [0.42, 0.72, 0.28], leaf: 0.8, groundTint: [0.34, 0.56, 0.24], snowBase: 0, sunMul: 1.0 },
-  summer: { foliage: [0.2, 0.5, 0.17], leaf: 1, groundTint: [0.3, 0.46, 0.18], snowBase: 0, sunMul: 1.12 },
-  autumn: { foliage: [0.78, 0.38, 0.1], leaf: 0.55, groundTint: [0.5, 0.38, 0.2], snowBase: 0, sunMul: 0.9 },
-  winter: { foliage: [0.3, 0.34, 0.28], leaf: 0, groundTint: [0.62, 0.64, 0.66], snowBase: 0.55, sunMul: 0.72 }
+  spring: { doy: 0.3, foliage: [0.42, 0.72, 0.28], leaf: 0.8, groundTint: [0.34, 0.56, 0.24], snowBase: 0, sunMul: 1.0 },
+  summer: { doy: 0.55, foliage: [0.2, 0.5, 0.17], leaf: 1, groundTint: [0.3, 0.46, 0.18], snowBase: 0, sunMul: 1.12 },
+  autumn: { doy: 0.8, foliage: [0.78, 0.38, 0.1], leaf: 0.55, groundTint: [0.5, 0.38, 0.2], snowBase: 0, sunMul: 0.9 },
+  winter: { doy: 1.02, foliage: [0.3, 0.34, 0.28], leaf: 0, groundTint: [0.62, 0.64, 0.66], snowBase: 0.55, sunMul: 0.72 }
 };
 /** Probabilités de météo par saison (météo « auto » : tirage déterministe selon la graine). */
 export const SEASON_WEATHER: Record<string, [string, number][]> = {
@@ -119,6 +121,8 @@ export function pickWeather(season: string, rand: () => number): string {
   for (const [w, p] of tab) { if (u < p) return w; u -= p; }
   return tab[0][0];
 }
+/** Instant (s) du début de l'éclair d'indice k (cycle de 5,5 s) : le même tirage que `lightning`. */
+export function strikeAt(seed: number, k: number): number { return k * 5.5 + mulberry32(hashStr(`${seed}|L|${k}`))() * 3.2; }
 /** Éclairs déterministes : intensité 0..1 à l'instant t pour une graine donnée (cycle ≈ 5,5 s). */
 export function lightning(seed: number, t: number): { f: number; k: number } {
   let f = 0, kk = -1;
@@ -135,7 +139,7 @@ export function lightning(seed: number, t: number): { f: number; k: number } {
   return { f: Math.min(1, f), k: kk };
 }
 export const ENV_DEFAULT: Record<string, KeyValue> = {
-  preset: 'studio', ...TIME_PRESETS.day, ...WEATHER_PRESETS.clear, ...SEASON_PRESETS.summer
+  preset: 'studio', ...TIME_PRESETS.day, ...WEATHER_PRESETS.clear, ...SEASON_PRESETS.summer, wind: 1.5
 };
 export const CAM_DEFAULT: Record<string, KeyValue> = { pos: [0, 2, 10], look: [0, 1.4, 0], fov: 37.8 };
 

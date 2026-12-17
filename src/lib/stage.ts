@@ -5,7 +5,10 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { KeyValue, Timeline } from './types';
-import { evalTrack, isNum, isVec, lightning, mulberry32, TIME_PRESETS, WEATHER_PRESETS } from './tracks';
+import { evalTrack, hashStr, isNum, mulberry32, isVec, lightning, strikeAt, TIME_PRESETS, WEATHER_PRESETS } from './tracks';
+import { ATMO_K, BOLT_V, GroundSim, PathSim, WIND_GUST, boltStrike, dirOf, fogColor, moonPhase, skyColors, skyElevation, windSpeed, windTheta } from './skysim';
+import { makeBolt, makePrecip, makeSkyMaterial, makeSkyUniforms, updatePrecip } from './skyshader';
+import type { Precip, SkyUniforms } from './skyshader';
 import { materialDef } from './materials';
 import { makeMaterial } from './matfactory';
 import { cameraLook } from './camera';
@@ -27,8 +30,11 @@ export interface RectPx { x0: number; y0: number; x1: number; y1: number; }
 export type DisplayMode = 'wire' | 'face' | 'shadow' | 'material' | 'render';
 /** pointShadows : nombre max de lampes ponctuelles qui projettent des ombres (cube shadow map = 6 rendus de scène par lampe et par image).
  *  shadowRes : résolution (px) d'une face de cube. Coût approximatif : pointShadows × 6 passes de scène à shadowRes². */
-export interface StageOptions { shadows: boolean; softShadows: boolean; envLighting: boolean; bloom: boolean; pointShadows: number; shadowRes: number; }
-export const DEFAULT_OPTIONS: StageOptions = { shadows: true, softShadows: true, envLighting: true, bloom: true, pointShadows: 2, shadowRes: 512 };
+/** skyQuality : coût du ciel et de la météo. high = 100 % des gouttes et flocons, nuages à 4 octaves ; medium = 50 % ; low = 25 % et nuages à 2 octaves. */
+export type SkyQuality = 'low' | 'medium' | 'high';
+export interface StageOptions { shadows: boolean; softShadows: boolean; envLighting: boolean; bloom: boolean; pointShadows: number; shadowRes: number; skyQuality: SkyQuality; }
+export const DEFAULT_OPTIONS: StageOptions = { shadows: true, softShadows: true, envLighting: true, bloom: true, pointShadows: 2, shadowRes: 512, skyQuality: 'high' };
+const PRECIP_SCALE: Record<SkyQuality, number> = { low: 0.25, medium: 0.5, high: 1 };
 export const MODES: { id: DisplayMode; label: string; hint: string }[] = [
   { id: 'wire', label: 'Trait', hint: 'Fil de fer' },
   { id: 'face', label: 'Face', hint: 'Faces unies et arêtes' },
@@ -40,26 +46,6 @@ export const MODES: { id: DisplayMode; label: string; hint: string }[] = [
 const LIGHT_SCALE = 3.2, SPOT_SCALE = 8;
 type MatVariants = { render: THREE.Material; wire?: THREE.Material; face?: THREE.Material; clay?: THREE.Material };
 
-const SKY_VERT = `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
-const SKY_FRAG = `varying vec3 vDir; uniform vec3 uTop; uniform vec3 uBottom; uniform vec3 uSunDir; uniform vec3 uSunCol;
-void main(){
-  float y = vDir.y;
-  float h = pow(clamp(y, 0.0, 1.0), 0.55);
-  vec3 col = mix(uBottom, uTop, h);
-  col = mix(col, uBottom * 0.55, clamp(-y * 3.0, 0.0, 1.0));
-  float s = max(dot(normalize(vDir), uSunDir), 0.0);
-  col += uSunCol * (pow(s, 600.0) * 6.0 + pow(s, 10.0) * 0.18);
-  gl_FragColor = vec4(col, 1.0);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}`;
-
-const RAIN_VERT = `uniform float uTime; uniform float uHeight; uniform float uSpeed; uniform float uLen; attribute float aEnd; varying float vA;
-void main(){ vec3 p = position; p.y = mod(p.y - uTime * uSpeed, uHeight) + aEnd * uLen; p.x += aEnd * uLen * 0.08; vA = 1.0 - aEnd * 0.85;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`;
-const RAIN_FRAG = `uniform float uRain; varying float vA; void main(){ gl_FragColor = vec4(vec3(0.62, 0.74, 0.95), uRain * 0.42 * vA); }`;
-
-const hashStrLocal = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
 const col = (a: KeyValue | undefined, d: number[]) => (isVec(a) ? a : d);
 const num = (a: KeyValue | undefined, d: number) => (isNum(a) ? a : d);
 const srgb = (c: THREE.Color, v: number[]) => c.setRGB(v[0], v[1], v[2], THREE.SRGBColorSpace);
@@ -108,7 +94,7 @@ export class Stage {
 
   private sky: THREE.Mesh;
   private skyMat: THREE.ShaderMaterial;
-  private stars: THREE.Points;
+  private skyU: SkyUniforms = makeSkyUniforms();
   private sun = new THREE.DirectionalLight(0xffffff, 1);
   private hemi = new THREE.HemisphereLight(0xffffff, 0x222222, 0.5);
   private grid = new THREE.GridHelper(60, 60, 0x2fe6c8, 0x1c3a40);
@@ -119,13 +105,16 @@ export class Stage {
   private terrain: { mesh: THREE.Mesh; base: Float32Array } | null = null;
   private leafSig = ''; private groundSig = '';
   private groundMats: THREE.MeshStandardMaterial[] = [];
-  private rain: THREE.LineSegments;
-  private rainMat: THREE.ShaderMaterial;
-  private snowPts: THREE.Points;
-  private snowMat: THREE.ShaderMaterial;
-  private clouds = new THREE.Group();
-  private bolt: THREE.LineSegments;
-  private boltK = -2;
+  private rainFx: Precip;
+  private snowFx: Precip;
+  private bolt: ReturnType<typeof makeBolt>;
+  private boltK = -2; private boltShown = false;
+  private fogCol = new THREE.Color();
+  private flashU = { value: 0 };
+  private ground: GroundSim | null = null;
+  private wind: PathSim | null = null;
+  private windPhase = 0; private windTheta0 = 0;
+  private skyLow = false;
   private ents = new Map<string, Ent>();
   private root = new THREE.Group();
   private pmrem: THREE.PMREMGenerator;
@@ -151,24 +140,13 @@ export class Stage {
     host.appendChild(this.renderer.domElement);
     this.renderer.domElement.style.cssText = 'display:block;width:100%;height:100%';
 
-    this.skyMat = this.makeSkyMat();
-    this.skyMat2 = this.makeSkyMat();
+    this.skyMat = makeSkyMaterial(this.skyU);
+    this.skyMat2 = makeSkyMaterial(this.skyU);
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 16), this.skyMat);
     this.sky.frustumCulled = false; this.sky.renderOrder = -10;
     this.scene.add(this.sky);
     this.skyScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), this.skyMat2));
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
-
-    const sg = new THREE.BufferGeometry();
-    const rr = mulberry32(99), sp: number[] = [];
-    for (let i = 0; i < 900; i++) {
-      const u = rr() * 2 - 1, a = rr() * Math.PI * 2, r = Math.sqrt(1 - u * u);
-      sp.push(Math.abs(r * Math.cos(a)) * 400 * (rr() < 0.5 ? 1 : -1), Math.abs(u) * 400 + 10, r * Math.sin(a) * 400);
-    }
-    sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
-    this.stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xcfd8ff, size: 1.6, sizeAttenuation: false, transparent: true, depthWrite: false, fog: false }));
-    this.stars.frustumCulled = false;
-    this.scene.add(this.stars);
 
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -178,56 +156,14 @@ export class Stage {
     this.scene.add(this.sun, this.sun.target, this.hemi, this.decor, this.root, this.grid);
     this.grid.visible = false;
 
-    // pluie : segments animés dans le vertex shader
-    const rg = new THREE.BufferGeometry();
-    const rp: number[] = [], re: number[] = [];
-    const r2 = mulberry32(5);
-    for (let i = 0; i < 6000; i++) {
-      const x = (r2() - 0.5) * 50, y = r2() * 22, z = (r2() - 0.5) * 50;
-      rp.push(x, y, z, x, y, z); re.push(0, 1);
-    }
-    rg.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3));
-    rg.setAttribute('aEnd', new THREE.Float32BufferAttribute(re, 1));
-    this.rainMat = new THREE.ShaderMaterial({
-      vertexShader: RAIN_VERT, fragmentShader: RAIN_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      uniforms: { uTime: { value: 0 }, uHeight: { value: 22 }, uSpeed: { value: 16 }, uLen: { value: 0.7 }, uRain: { value: 0 } }
-    });
-    this.rain = new THREE.LineSegments(rg, this.rainMat);
-    this.rain.frustumCulled = false;
-    this.scene.add(this.rain);
-
-    // neige : flocons en vertex shader, pilotés par t
-    const ng = new THREE.BufferGeometry(); const np: number[] = [], nsd: number[] = [];
-    const r3 = mulberry32(11);
-    for (let i = 0; i < 5000; i++) { np.push((r3() - 0.5) * 50, r3() * 18, (r3() - 0.5) * 50); nsd.push(r3()); }
-    ng.setAttribute('position', new THREE.Float32BufferAttribute(np, 3));
-    ng.setAttribute('aSeed', new THREE.Float32BufferAttribute(nsd, 1));
-    this.snowMat = new THREE.ShaderMaterial({
-      vertexShader: `uniform float uTime; uniform float uSnow; attribute float aSeed; varying float vA;
-        void main(){ vec3 p = position; p.y = mod(p.y - uTime * (1.1 + aSeed * 0.9), 18.0); p.x += sin(uTime * 0.6 + aSeed * 40.0) * 0.7; p.z += cos(uTime * 0.5 + aSeed * 23.0) * 0.5;
-          vA = step(aSeed, uSnow); vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_PointSize = (2.2 + aSeed * 2.6) * 70.0 / max(1.0, -mv.z); gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `varying float vA; void main(){ float d = length(gl_PointCoord - 0.5); if (d > 0.5 || vA < 0.5) discard; gl_FragColor = vec4(vec3(0.95, 0.97, 1.0), smoothstep(0.5, 0.15, d) * 0.9); }`,
-      transparent: true, depthWrite: false, uniforms: { uTime: { value: 0 }, uSnow: { value: 0 } }
-    });
-    this.snowPts = new THREE.Points(ng, this.snowMat); this.snowPts.frustumCulled = false;
-    this.scene.add(this.snowPts);
-
-    // nuages : sprites doux, opacité pilotée par la météo
-    const cc = document.createElement('canvas'); cc.width = cc.height = 128;
-    const cg = cc.getContext('2d')!; const gr = cg.createRadialGradient(64, 64, 0, 64, 64, 64);
-    gr.addColorStop(0, 'rgba(255,255,255,0.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); cg.fillStyle = gr; cg.fillRect(0, 0, 128, 128);
-    const ct = new THREE.CanvasTexture(cc); const r4 = mulberry32(21);
-    for (let i = 0; i < 26; i++) {
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: ct, transparent: true, depthWrite: false, fog: false, opacity: 0 }));
-      const a = r4() * Math.PI * 2, d = 120 + r4() * 260;
-      sp.position.set(Math.cos(a) * d, 50 + r4() * 60, Math.sin(a) * d); sp.scale.set(120 + r4() * 120, 40 + r4() * 30, 1); sp.renderOrder = -9;
-      this.clouds.add(sp);
-    }
-    this.scene.add(this.clouds);
-
-    const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(2 * 24 * 3), 3));
-    this.bolt = new THREE.LineSegments(bg, new THREE.LineBasicMaterial({ color: 0xe8f0ff, transparent: true, fog: false, depthWrite: false })); this.bolt.frustumCulled = false; this.bolt.visible = false;
-    this.scene.add(this.bolt);
+    // précipitations (gouttes et flocons instanciés, repris de STT) et éclairs : un seul jeu de particules par type, graine fixe
+    const lin = (hex: string, k: number) => new THREE.Color(hex).multiplyScalar(k);
+    const sh = { fog: this.fogCol, flash: this.flashU, cyan: new THREE.Color().setRGB(0.05, 0.6, 0.9), amber: new THREE.Color().setRGB(1, 0.5, 0.14) };
+    this.rainFx = makePrecip(16000, { mode: 0, box: [110, 80, 110], shutter: 1 / 38, size: 0.03, near: 4, col: lin('#a9bedf', 1.1), seed: 5 }, sh);
+    this.snowFx = makePrecip(22000, { mode: 1, box: [84, 60, 84], shutter: 1 / 260, size: 0.11, near: 1.2, bokeh: 1, col: lin('#d4dcec', 0.45), seed: 11 }, sh);
+    this.scene.add(this.rainFx.mesh, this.snowFx.mesh);
+    this.bolt = makeBolt(BOLT_V);
+    this.scene.add(this.bolt.mesh);
 
     this.buildComposer();
     this.ro = new ResizeObserver(() => this.resize());
@@ -242,11 +178,13 @@ export class Stage {
     loop();
   }
 
-  private makeSkyMat() {
-    return new THREE.ShaderMaterial({
-      vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { uTop: { value: new THREE.Color() }, uBottom: { value: new THREE.Color() }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color() } }
-    });
+  /** Simulations rejouables de la météo (sol mouillé, neige, chemin du vent) pour la timeline courante. */
+  private setupWeather(tl: Timeline) {
+    const at = (k: string, t: number, d: number) => { const v = evalTrack(tl.tracks['env.' + k], t); return typeof v === 'number' ? v : d; };
+    this.windTheta0 = (hashStr(`${tl.seed}|wind`) % 628) / 100; this.windPhase = (hashStr(`${tl.seed}|gust`) % 628) / 100;
+    this.ground = new GroundSim((t) => at('rain', t, 0), (t) => at('snow', t, 0), at('wet', 0, 0), at('snowBase', 0, 0));
+    const th0 = this.windTheta0, ph = this.windPhase;
+    this.wind = new PathSim((t) => { const b = at('wind', t, 1.5), s = windSpeed(b, 0.2 + 0.3 * Math.min(1, Math.max(0, (b - 1.5) / 16.5)), t, ph), a = windTheta(th0, t); return [Math.cos(a) * s, Math.sin(a) * s]; });
   }
 
   private buildComposer() {
@@ -277,6 +215,8 @@ export class Stage {
   setOptions(o: Partial<StageOptions>) {
     const prevSoft = this.opts.softShadows;
     this.opts = { ...this.opts, ...o };
+    const low = this.opts.skyQuality === 'low';
+    if (low !== this.skyLow) { this.skyLow = low; for (const m of [this.skyMat, this.skyMat2]) { if (low) m.defines.CLOUD_LOW = ''; else delete m.defines.CLOUD_LOW; m.needsUpdate = true; } }
     if (prevSoft !== this.opts.softShadows) {
       this.renderer.shadowMap.type = this.opts.softShadows ? THREE.PCFShadowMap : THREE.BasicShadowMap;
       this.scene.traverse((ob) => { const m = (ob as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; });
@@ -306,10 +246,6 @@ export class Stage {
   private applyMode() {
     const m = this.mode;
     this.sky.visible = m === 'material' || m === 'render';
-    this.stars.visible = m === 'render';
-    this.rain.visible = m === 'render';
-    this.snowPts.visible = m === 'render';
-    this.clouds.visible = m === 'material' || m === 'render';
     this.grid.visible = m === 'wire' || m === 'face';
     this.scene.background = m === 'wire' ? new THREE.Color(0x05090d) : m === 'face' ? new THREE.Color(0x0f141b) : m === 'shadow' ? new THREE.Color(0x1b1f26) : null;
     this.renderer.shadowMap.enabled = this.shadowsOn;
@@ -331,6 +267,7 @@ export class Stage {
   // ─── Timeline ────────────────────────────────────────────────
   setTimeline(tl: Timeline) {
     this.tl = tl;
+    this.setupWeather(tl);
     this.preview.clear();
     for (const e of this.ents.values()) { this.root.remove(e.group); this.disposeGroup(e.group); if (e.light) this.root.remove(e.light); if (e.target) this.root.remove(e.target); }
     this.ents.clear();
@@ -556,7 +493,6 @@ export class Stage {
   private frame() {
     const t0 = performance.now();
     this.apply();
-    this.rainMat.uniforms.uTime.value = this.t;
     const cam = this.cam;
     this.renderPass.camera = cam;
     this.composer.render();
@@ -577,10 +513,12 @@ export class Stage {
     const elev = num(ev('sun'), 50) * Math.PI / 180, az = num(ev('sunAz'), 140) * Math.PI / 180;
     const dir = new THREE.Vector3(Math.cos(elev) * Math.sin(az), Math.sin(elev), Math.cos(elev) * Math.cos(az)).normalize();
     let sunInt = num(ev('sunInt'), 3), amb = num(ev('ambient'), 0.6);
-    const fog = num(ev('fog'), wd.fog), rain = num(ev('rain'), 0), wet = num(ev('wet'), 0);
+    const fog = num(ev('fog'), wd.fog), rain = num(ev('rain'), 0), wetT = num(ev('wet'), 0);
     const cloud = num(ev('cloud'), 0.1), snow = num(ev('snow'), 0), storm = num(ev('storm'), 0), snowBase = num(ev('snowBase'), 0);
     const leaf = num(ev('leaf'), 1), foliage = col(ev('foliage'), [0.2, 0.5, 0.17]), gTint = col(ev('groundTint'), [0.3, 0.46, 0.18]);
-    const cover = Math.min(1, snowBase + snow * 0.6);
+    const gs = this.ground?.at(t) ?? { wet: 0, cover: 0 };
+    const wet = Math.max(gs.wet, wetT);
+    const cover = Math.max(Math.min(1, snowBase + snow * 0.6), gs.cover);
     const L = storm > 0.05 && tl ? lightning(tl.seed, t) : { f: 0, k: -1 };
     const flash = L.f * Math.min(1, storm);
     const indoor = preset === 'interior';
@@ -593,14 +531,24 @@ export class Stage {
     if (this.mode === 'shadow') { sunInt = Math.max(sunInt, 3.2); amb = 0.18; sunC = [1, 1, 1]; }
     if (this.mode === 'wire' || this.mode === 'face') { amb = 1; }
 
-    for (const m of [this.skyMat, this.skyMat2]) {
-      srgb(m.uniforms.uTop.value, topG); srgb(m.uniforms.uBottom.value, botG);
-      m.uniforms.uSunDir.value.copy(dir); srgb(m.uniforms.uSunCol.value, sunC);
-    }
+    // ciel (Rayleigh + Mie, soleil, lune, étoiles, plafond nuageux) : uniformes partagés par le ciel visible et celui du PMREM
+    const night = num(ev('night'), 0), sAz = num(ev('sunAz'), 140);
+    const sElev = skyElevation(num(ev('sun'), 50), night);
+    const sdir = dirOf(sElev, sAz), sk = skyColors(sElev, cloud);
+    const lin = (c: number[]) => { const q = new THREE.Color(); q.setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace); return [q.r, q.g, q.b] as [number, number, number]; };
+    const hz = fogColor(lin(botG), sdir, sElev, cloud, storm, rain, snow, flash);
+    const U = this.skyU;
+    srgb(U.uTop.value, topG); srgb(U.uBottom.value, botG);
+    U.uSunDir.value.set(sdir[0], sdir[1], sdir[2]); U.uSunCol.value.setRGB(sk.sun[0], sk.sun[1], sk.sun[2]); U.uSkyAmb.value.setRGB(sk.amb[0], sk.amb[1], sk.amb[2]);
+    U.uHorizon.value.setRGB(hz[0], hz[1], hz[2]);
+    U.uDay.value = sk.day; U.uDusk.value = sk.dusk; U.uCloud.value = cloud; U.uAtmoK.value = ATMO_K * (1 - 0.2 * cloud);
+    U.uFlash.value = flash; U.uTime.value = t; U.uStars.value = (1 - sk.day) * (1 - Math.min(1, fog * 8));
+    if (night > 0.5) U.uMoonDir.value.copy(dir); else { const md = dirOf(30, sAz + 170); U.uMoonDir.value.set(md[0], md[1], md[2]); }
+    U.uMoonI.value = (0.3 + 0.7 * night) * (1 - 0.7 * sk.day); U.uMoonPh.value = moonPhase(num(ev('doy'), 0.55));
+    const wp = this.wind?.at(t) ?? [0, 0];
+    U.uCloudOff.value.set(wp[0] * 0.0016 + 0.0012 * t, wp[1] * 0.0016 + 0.0005 * t);
     // le ciel suit la caméra rendue (plan ou édition)
     this.sky.position.copy(this.cam.position);
-    this.stars.position.copy(this.cam.position);
-    (this.stars.material as THREE.PointsMaterial).opacity = Math.max(0, Math.min(1, 1 - (top[0] + top[1] + top[2]) * 6)) * (1 - Math.min(1, fog * 8)) * (1 - cloud);
 
     srgb(this.sun.color, sunC); this.sun.intensity = sunInt;
     this.sun.position.copy(dir).multiplyScalar(60); this.sun.target.position.set(0, 0, 0);
@@ -611,26 +559,37 @@ export class Stage {
     const fogOn = this.mode === 'render' || this.mode === 'material';
     if (fogOn && fog > 0.0005) {
       if (!(this.scene.fog instanceof THREE.FogExp2)) this.scene.fog = new THREE.FogExp2(0x000000, 0.01);
-      srgb(this.scene.fog.color, [botG[0] * 0.9, botG[1] * 0.9, botG[2] * 0.9]); (this.scene.fog as THREE.FogExp2).density = fog;
+      this.scene.fog.color.setRGB(hz[0], hz[1], hz[2]); (this.scene.fog as THREE.FogExp2).density = fog;
     } else this.scene.fog = null;
-    this.rainMat.uniforms.uRain.value = rain;
-    this.snowMat.uniforms.uTime.value = t; this.snowMat.uniforms.uSnow.value = snow;
-    const wx = this.mode === 'render' && !indoor;
-    this.rain.visible = wx; this.snowPts.visible = wx && snow > 0.01;
-    // nuages : suivent la caméra, opacité = couverture
-    this.clouds.position.set(this.cam.position.x, 0, this.cam.position.z);
-    const cmul = this.mode === 'material' || this.mode === 'render' ? (indoor ? 0 : 1) : 0;
-    for (const c of this.clouds.children) { const mm = (c as THREE.Sprite).material; mm.opacity = Math.min(0.85, cloud * 0.8) * cmul; srgb(mm.color, [0.55 + 0.4 * (1 - storm * 0.6) * (1 - cloud * 0.3) + flash * 0.4, 0.58 + 0.38 * (1 - storm * 0.6) * (1 - cloud * 0.3) + flash * 0.4, 0.64 + 0.34 * (1 - storm * 0.6) * (1 - cloud * 0.3) + flash * 0.4].map((x) => Math.min(1.4, x * (0.25 + 1.4 * (topG[0] + topG[1] + topG[2]))))); }
-    // éclair : tracé en zigzag déterministe (graine de la timeline)
-    this.bolt.visible = this.mode === 'render' && flash > 0.4 && !indoor;
-    if (this.bolt.visible && L.k !== this.boltK) {
+    // précipitations : chaque goutte reste fixe dans le monde, le volume suit la caméra ; le décalage vient du chemin du vent (fonction de t)
+    const wxOn = this.mode === 'render' && !indoor;
+    const wBase = num(ev('wind'), 1.5), wspd = windSpeed(wBase, 0.2 + 0.3 * Math.min(1, Math.max(0, (wBase - 1.5) / 16.5)), t, this.windPhase);
+    const th = windTheta(this.windTheta0, t), wvx = Math.cos(th) * wspd, wvz = Math.sin(th) * wspd;
+    const fwd = this.cam.getWorldDirection(new THREE.Vector3());
+    const camVel = new THREE.Vector3();
+    if (this.viewMode === 'plan' && tl) { const p0 = col(evalTrack(tl.tracks['cam.pos'], Math.max(0, t - 0.05)), [0, 1.7, 9]), p1 = col(evalTrack(tl.tracks['cam.pos'], t), [0, 1.7, 9]); camVel.set((p1[0] - p0[0]) / 0.05, (p1[1] - p0[1]) / 0.05, (p1[2] - p0[2]) / 0.05); if (t < 0.05) camVel.set(0, 0, 0); }
+    const proj = (this.h * this.renderer.getPixelRatio()) / (2 * Math.tan(this.cam.fov * Math.PI / 360));
+    const qs = PRECIP_SCALE[this.opts.skyQuality];
+    const mk = (fx: Precip, ky: number, kw: number, turb: number, amt: number) => {
+      const c = this.cam.position.clone().addScaledVector(fwd, fx.box.z * 0.3);
+      const offs = [0, 1, 2, 3].map((k) => { const sp = 0.82 + 0.12 * k; return new THREE.Vector3(wp[0] * kw * sp, ky * sp * t, wp[1] * kw * sp); });
+      updatePrecip(fx, amt, qs, new THREE.Vector3(wvx * kw, ky, wvz * kw), turb, c, offs, camVel, t, proj, fog);
+      if (!wxOn) fx.mesh.visible = false;
+    };
+    this.flashU.value = flash;
+    mk(this.rainFx, -17, 0.9, 0, rain * 0.72);
+    this.snowFx.uni.uColA.value.set('#d4dcec').multiplyScalar(0.45 * (1 + 1.4 * sk.day));
+    mk(this.snowFx, -1.6, 0.85, 0.7 + wspd * 0.06, snow * 0.62);
+    // éclair : tracé déterministe (graine, indice), reconstruit seulement quand l'indice change
+    if (L.k !== this.boltK && L.k >= 0 && tl) {
       this.boltK = L.k;
-      const rb = mulberry32(hashStrLocal(`${tl?.seed}|B|${L.k}`)); const arr = (this.bolt.geometry.attributes.position as THREE.BufferAttribute);
-      let x = (rb() - 0.5) * 120, y = 140; const z = -70 - rb() * 50;
-      for (let i = 0; i < 24; i++) { const nx = x + (rb() - 0.5) * 14, ny = y - 140 / 24; arr.setXYZ(i * 2, x, y, z); arr.setXYZ(i * 2 + 1, nx, ny, z); x = nx; y = ny; }
-      arr.needsUpdate = true;
+      const ts = strikeAt(tl.seed, L.k), cs = col(evalTrack(tl.tracks['cam.pos'], ts), [0, 1.7, 9]), ls = cameraLook(tl, ts);
+      const b = boltStrike(tl.seed, L.k, [cs[0], cs[1], cs[2]], [ls[0] - cs[0], ls[2] - cs[2]]);
+      for (const [name, arr] of [['position', b.pos], ['aDir', b.dir], ['aQ', b.q]] as const) { const at = this.bolt.g.attributes[name] as THREE.BufferAttribute; (at.array as Float32Array).set(arr); at.needsUpdate = true; }
+      this.bolt.g.setDrawRange(0, b.verts); this.boltShown = b.shown;
     }
-    (this.bolt.material as THREE.LineBasicMaterial).opacity = Math.min(1, flash);
+    this.bolt.mat.uniforms.uI.value = flash; this.bolt.mat.uniforms.uFogDensity.value = fog;
+    this.bolt.mesh.visible = wxOn && this.boltShown && flash > 0.05 && L.k >= 0;
     // saison : feuillage et sol
     const lsig = [leaf, ...foliage].map((x) => Math.round(x * 100)).join(',');
     if (lsig !== this.leafSig) {
@@ -656,7 +615,7 @@ export class Stage {
 
     // éclairage d'environnement (PMREM) depuis le ciel, mis à jour avec parcimonie
     if (this.envOn) {
-      const sig = [...top, ...bot, dir.x, dir.y, dir.z, sunInt].map((x) => Math.round(x * 12)).join(',');
+      const sig = [...top, ...bot, dir.x, dir.y, dir.z, sunInt, wet, cloud, night].map((x) => Math.round(x * 12)).join(',');
       const now = performance.now();
       if (sig !== this.envSig && now - this.envAt > 220) {
         this.envSig = sig; this.envAt = now;
@@ -930,6 +889,8 @@ export class Stage {
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
     this.envRT?.dispose(); this.pmrem.dispose(); this.composer.dispose(); this.gizmo.dispose();
+    for (const o of [this.rainFx, this.snowFx]) { o.g.dispose(); (o.mesh.material as THREE.Material).dispose(); }
+    this.bolt.g.dispose(); this.bolt.mat.dispose(); this.skyMat.dispose(); this.skyMat2.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

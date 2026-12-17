@@ -34,7 +34,8 @@ export const MATERIALS = MATERIAL_BANK.map((m) => m.id);
 export const PRESETS = ['sf-street', 'plaza', 'desert', 'forest', 'beach', 'mountain', 'medieval', 'studio', 'interior'];
 export const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
 export const TIMES = ['dawn', 'day', 'dusk', 'night'];
-export const WEATHERS = ['clear', 'cloudy', 'fog', 'rain', 'storm', 'snow', 'auto'];
+export const WEATHERS = ['clear', 'cloudy', 'fog', 'rain', 'storm', 'snow', 'blizzard', 'auto'];
+export const WINDS = ['auto', 'calm', 'breeze', 'gale'];
 export const LIGHT_KINDS = ['point', 'spot', 'directional'];
 export const EASES = ['linear', 'in', 'out', 'inOut'];
 
@@ -42,7 +43,8 @@ export const LABELS: Record<string, string> = {
   ...LOOK_LABELS,
   studio: 'Studio', 'sf-street': 'Ruelle SF', plaza: 'Esplanade', desert: 'Désert',
   dawn: 'Aube', day: 'Jour', dusk: 'Crépuscule', night: 'Nuit',
-  clear: 'Dégagé', cloudy: 'Nuageux', fog: 'Brouillard', rain: 'Pluie', storm: 'Orage', snow: 'Neige', auto: 'Selon la saison',
+  clear: 'Dégagé', cloudy: 'Nuageux', fog: 'Brouillard', rain: 'Pluie', storm: 'Orage', snow: 'Neige', blizzard: 'Tempête de neige', auto: 'Selon la saison',
+  calm: 'Calme', breeze: 'Brise', gale: 'Tempête',
   forest: 'Forêt', beach: 'Plage', mountain: 'Montagne', medieval: 'Ville médiévale', interior: 'Intérieur',
   spring: 'Printemps', summer: 'Été', autumn: 'Automne', winter: 'Hiver',
   point: 'Ponctuelle', spot: 'Projecteur', directional: 'Directionnelle',
@@ -92,10 +94,14 @@ export const KINDS: Record<NodeKind, KindSpec> = {
     params: [
       { key: 'preset', label: 'Décor', kind: 'select', options: PRESETS },
       { key: 'time', label: 'Heure', kind: 'select', options: TIMES },
+      { key: 'hour', label: 'Heure précise (0 à 24)', kind: 'number', min: 0, max: 24, step: 0.25, optional: true, hint: 'Remplace l\'heure ci-dessus : le soleil suit l\'astronomie (latitude de Paris, jour de la saison). Accepte « = expression ».' },
       { key: 'weather', label: 'Météo', kind: 'select', options: WEATHERS, hint: '« Selon la saison » : tirage déterministe (graine) pondéré par la saison.' },
+      { key: 'cloud', label: 'Couverture nuageuse (0 à 1)', kind: 'number', min: 0, max: 1, step: 0.05, optional: true, hint: 'Remplace la couverture de la météo choisie.' },
+      { key: 'wind', label: 'Vent', kind: 'select', options: WINDS, hint: '« Auto » : le vent habituel de la météo. Il pousse les nuages et incline les précipitations.' },
+      { key: 'intensity', label: 'Intensité des précipitations', kind: 'number', min: 0, max: 1.6, step: 0.05, optional: true, hint: 'Multiplie la pluie ou la neige (1 = normal).' },
       { key: 'season', label: 'Saison', kind: 'select', options: SEASONS, hint: 'Feuillage, sol, lumière et neige ; fondu sur la durée du nœud.' }
     ],
-    defaults: { preset: 'sf-street', time: 'night', weather: 'rain', season: 'summer' },
+    defaults: { preset: 'sf-street', time: 'night', hour: null, weather: 'rain', cloud: null, wind: 'auto', intensity: null, season: 'summer' },
     help: 'Décor, heure, météo et saison. Avec une durée, la lumière du ciel, la météo et la saison font un fondu.'
   },
   object: {

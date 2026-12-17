@@ -33,25 +33,25 @@ export function limits(vw: number, vh: number, l: Pick<Layout, 'palW' | 'rightW'
 
 export const FLOAT_MIN = { w: 320, h: 240 };
 /** Garde le panneau flottant entièrement visible (au moins la barre de titre) et dans les tailles minimales. */
-export function clampRect(r: FloatRect, vw: number, vh: number): FloatRect {
-  const w = clamp(r.w, Math.min(FLOAT_MIN.w, vw), vw), h = clamp(r.h, Math.min(FLOAT_MIN.h, vh), vh);
+export function clampRect(r: FloatRect, vw: number, vh: number, min: { w: number; h: number } = FLOAT_MIN): FloatRect {
+  const w = clamp(r.w, Math.min(min.w, vw), vw), h = clamp(r.h, Math.min(min.h, vh), vh);
   return { w, h, x: clamp(r.x, 0, vw - w), y: clamp(r.y, 0, vh - h) };
 }
-export function moveRect(r: FloatRect, dx: number, dy: number, vw: number, vh: number): FloatRect {
-  return clampRect({ ...r, x: r.x + dx, y: r.y + dy }, vw, vh);
+export function moveRect(r: FloatRect, dx: number, dy: number, vw: number, vh: number, min: { w: number; h: number } = FLOAT_MIN): FloatRect {
+  return clampRect({ ...r, x: r.x + dx, y: r.y + dy }, vw, vh, min);
 }
 /** Redimensionne par une arête ou un coin (n, s, e, w, ne, nw, se, sw) ; le côté opposé reste fixe. */
-export function resizeRect(r: FloatRect, edge: string, dx: number, dy: number, vw: number, vh: number): FloatRect {
+export function resizeRect(r: FloatRect, edge: string, dx: number, dy: number, vw: number, vh: number, min: { w: number; h: number } = FLOAT_MIN): FloatRect {
   let { x, y, w, h } = r;
   const right = r.x + r.w, bottom = r.y + r.h;
   if (edge.includes('e')) w = r.w + dx;
   if (edge.includes('s')) h = r.h + dy;
   if (edge.includes('w')) { w = r.w - dx; }
   if (edge.includes('n')) { h = r.h - dy; }
-  w = clamp(w, FLOAT_MIN.w, vw); h = clamp(h, FLOAT_MIN.h, vh);
+  w = clamp(w, min.w, vw); h = clamp(h, min.h, vh);
   if (edge.includes('w')) x = right - w;
   if (edge.includes('n')) y = bottom - h;
-  return clampRect({ x, y, w, h }, vw, vh);
+  return clampRect({ x, y, w, h }, vw, vh, min);
 }
 
 const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);

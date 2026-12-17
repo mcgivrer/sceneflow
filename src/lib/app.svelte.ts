@@ -1,0 +1,248 @@
+// État global de l'application (runes Svelte 5).
+import type { Graph, LinkDef, NodeDef, NodeKind, Problem, Timeline } from './types';
+import { KINDS } from './catalog';
+import { exampleGraph } from './example';
+import { compileAsync } from './compileClient';
+import type { CompileMode } from './compileClient';
+import { graphToObject, normalizeGraph, autoLayout } from './dsl';
+import { linkId, sccs } from './validate';
+import { newNode } from './nano';
+import { DEFAULT_OPTIONS } from './stage';
+import type { DisplayMode, StageOptions } from './stage';
+
+const KEY = 'sceneflow.v1';
+export type Tab = 'inspect' | 'dsl' | 'intent' | 'problems';
+export type NodeState = 'wait' | 'run' | 'done';
+
+function sccSize(comp: Map<string, number>, id: string) {
+  let n = 0; const c = comp.get(id);
+  for (const v of comp.values()) if (v === c) n++;
+  return n;
+}
+
+class App {
+  graph = $state<Graph>(exampleGraph());
+  ver = $state(0);          // toute modification
+  rev = $state(0);          // modification structurelle (nœuds/liens) → resynchronise le graphe visuel
+  tl = $state.raw<Timeline | null>(null);
+  compiling = $state(false);
+  compileInfo = $state({ ms: 0, mode: 'direct' as CompileMode });
+  t = $state(0);
+  playing = $state(false);
+  speed = $state(1);
+  selNode = $state<string | null>('lamps');
+  selLink = $state<string | null>(null);
+  runView = $state(true);
+  mode = $state<DisplayMode>('render');
+  opts = $state<StageOptions>({ ...DEFAULT_OPTIONS });
+  tab = $state<Tab>('inspect');
+  toast = $state('');
+  saveState = $state('');
+  canUndo = $state(false);
+  canRedo = $state(false);
+  fit = $state(0);          // demande de recadrage du graphe
+
+  private undoStack: string[] = [];
+  private redoStack: string[] = [];
+  private lastKey = ''; private lastAt = 0;
+  private ct: ReturnType<typeof setTimeout> | undefined;
+  private st: ReturnType<typeof setTimeout> | undefined;
+  private token = 0;
+
+  problems = $derived<Problem[]>(this.tl?.problems ?? []);
+  errorCount = $derived(this.problems.filter((p) => p.level === 'error').length);
+  warnCount = $derived(this.problems.filter((p) => p.level === 'warn').length);
+  duration = $derived(this.tl?.duration ?? 0);
+
+  /** État d'exécution de chaque nœud à l'instant t (vue « exécution »). */
+  status = $derived.by<Record<string, { state: NodeState; n: number; loopI?: number }>>(() => {
+    const out: Record<string, { state: NodeState; n: number; loopI?: number }> = {};
+    const t = this.t;
+    for (const n of this.graph.nodes) out[n.id] = { state: 'wait', n: 0 };
+    for (const e of this.tl?.execs ?? []) {
+      const s = out[e.nodeId];
+      if (!s || t < e.t0 - 1e-9) continue;
+      s.n++;
+      if (e.loopI !== undefined) s.loopI = e.loopI;
+      if (t < e.t1 - 1e-9) s.state = 'run'; else if (s.state !== 'run') s.state = 'done';
+    }
+    return out;
+  });
+
+  linkIndex = $derived.by(() => {
+    const m = new Map<string, number>();
+    this.graph.links.forEach((l, i) => m.set(linkId(l, i), i));
+    return m;
+  });
+
+  /** Liens de retour de boucle (dans un cycle, vers un nœud Boucle) : tracés sous le graphe. */
+  backLinks = $derived.by(() => {
+    const comp = new Map<string, number>();
+    sccs(this.graph).forEach((c, i) => c.forEach((id) => comp.set(id, i)));
+    const out = new Set<string>();
+    this.graph.links.forEach((l, i) => {
+      const to = this.graph.nodes.find((n) => n.id === l.to);
+      if (to?.type === 'loop' && comp.get(l.from) === comp.get(l.to) && (l.from !== l.to ? sccSize(comp, l.from) > 1 : true)) out.add(linkId(l, i));
+    });
+    return out;
+  });
+
+  constructor() {
+    this.load();
+    this.scheduleCompile(0);
+  }
+
+  // ─── Persistance ─────────────────────────────────────────────
+  private load() {
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (!raw) return;
+      const r = normalizeGraph(JSON.parse(raw));
+      if (r.graph && r.graph.nodes.length) { autoLayout(r.graph); this.graph = r.graph; this.selNode = null; }
+    } catch { /* stockage indisponible : on garde l'exemple */ }
+  }
+  private scheduleSave() {
+    clearTimeout(this.st);
+    this.st = setTimeout(() => {
+      try { localStorage.setItem(KEY, JSON.stringify(graphToObject(this.graph))); this.saveState = 'enregistré'; }
+      catch { this.saveState = 'stockage indisponible'; }
+    }, 400);
+  }
+
+  // ─── Compilation ─────────────────────────────────────────────
+  scheduleCompile(delay = 220) {
+    clearTimeout(this.ct);
+    this.ct = setTimeout(() => this.runCompile(), delay);
+  }
+  async runCompile() {
+    const my = ++this.token;
+    this.compiling = true;
+    const r = await compileAsync(this.graph, this.graph.seed);
+    if (my !== this.token) return;
+    this.tl = r.timeline;
+    this.compileInfo = { ms: r.timeline.ms, mode: r.mode };
+    this.compiling = false;
+    if (this.t > r.timeline.duration) this.t = r.timeline.duration;
+  }
+
+  // ─── Mutations ───────────────────────────────────────────────
+  private snap() { return JSON.stringify(graphToObject(this.graph)); }
+  private restore(s: string) {
+    const r = normalizeGraph(JSON.parse(s));
+    if (r.graph) {
+      autoLayout(r.graph); this.graph = r.graph;
+      if (this.selNode && !r.graph.nodes.some((n) => n.id === this.selNode)) this.selNode = null;
+      this.selLink = null;
+    }
+  }
+  /** Modifie le graphe avec historique (les saisies répétées d'une même clé sont regroupées). */
+  mutate(fn: () => void, o: { structural?: boolean; key?: string; compile?: boolean } = {}) {
+    const now = Date.now();
+    if (!(o.key && o.key === this.lastKey && now - this.lastAt < 900)) {
+      this.undoStack.push(this.snap());
+      if (this.undoStack.length > 120) this.undoStack.shift();
+      this.redoStack = [];
+    }
+    this.lastKey = o.key ?? ''; this.lastAt = now;
+    fn();
+    this.after(o.structural ?? false, o.compile ?? true);
+  }
+  private after(structural: boolean, compile: boolean) {
+    this.ver++;
+    if (structural) this.rev++;
+    if (compile) this.scheduleCompile();
+    this.scheduleSave();
+    this.canUndo = this.undoStack.length > 0;
+    this.canRedo = this.redoStack.length > 0;
+  }
+  undo() {
+    const s = this.undoStack.pop();
+    if (!s) return;
+    this.redoStack.push(this.snap());
+    this.restore(s); this.lastKey = '';
+    this.after(true, true);
+  }
+  redo() {
+    const s = this.redoStack.pop();
+    if (!s) return;
+    this.undoStack.push(this.snap());
+    this.restore(s); this.lastKey = '';
+    this.after(true, true);
+  }
+
+  replaceGraph(g: Graph) {
+    this.mutate(() => { autoLayout(g); this.graph = g; this.selNode = null; this.selLink = null; this.t = 0; this.fit++; }, { structural: true });
+  }
+  /** Remplace le contenu du graphe (édition DSL, retouches) en gardant la sélection si possible. */
+  setGraph(g: Graph, key?: string) {
+    this.mutate(() => {
+      autoLayout(g);
+      this.graph = g;
+      if (this.selNode && !g.nodes.some((n) => n.id === this.selNode)) this.selNode = null;
+      this.selLink = null;
+    }, { structural: true, key });
+  }
+  resetExample() { this.replaceGraph(exampleGraph()); this.say('Exemple rechargé (annulable).'); }
+
+  node(id: string | null | undefined): NodeDef | undefined { return id ? this.graph.nodes.find((n) => n.id === id) : undefined; }
+  link(id: string | null | undefined): LinkDef | undefined { const i = id ? this.linkIndex.get(id) : undefined; return i === undefined ? undefined : this.graph.links[i]; }
+
+  addNode(kind: NodeKind, pos?: { x: number; y: number }, from?: string | null): string {
+    const spec = KINDS[kind];
+    let id = '';
+    this.mutate(() => {
+      const n = newNode(this.graph, kind, {}, undefined, kind);
+      id = n.id;
+      this.graph.nodes.push(n);
+      const anchor = from ? this.graph.nodes.find((x) => x.id === from) : undefined;
+      const lay = this.graph.layout ??= {};
+      lay[id] = pos ? [Math.round(pos.x), Math.round(pos.y)] : anchor && lay[anchor.id] ? [lay[anchor.id][0] + 240, lay[anchor.id][1] + 90] : [40, 40];
+      if (anchor && KINDS[anchor.type].out && spec.in && !this.graph.links.some((l) => l.from === anchor.id)) this.graph.links.push({ from: anchor.id, to: id });
+      this.selNode = id; this.selLink = null;
+    }, { structural: true });
+    return id;
+  }
+  removeNodes(ids: string[]) {
+    const del = ids.filter((id) => { const n = this.node(id); return n && n.type !== 'start' && n.type !== 'end'; });
+    if (!del.length) return;
+    this.mutate(() => {
+      this.graph.nodes = this.graph.nodes.filter((n) => !del.includes(n.id));
+      this.graph.links = this.graph.links.filter((l) => !del.includes(l.from) && !del.includes(l.to));
+      for (const id of del) delete this.graph.layout?.[id];
+      if (this.selNode && del.includes(this.selNode)) this.selNode = null;
+      this.selLink = null;
+    }, { structural: true });
+  }
+  addLink(from: string, to: string) {
+    if (this.graph.links.some((l) => l.from === from && l.to === to && !l.if)) { this.say('Ce lien existe déjà.'); return; }
+    this.mutate(() => { this.graph.links.push({ from, to }); }, { structural: true });
+  }
+  removeLinks(ids: string[]) {
+    const idx = new Set(ids.map((i) => this.linkIndex.get(i)).filter((x): x is number => x !== undefined));
+    if (!idx.size) return;
+    this.mutate(() => { this.graph.links = this.graph.links.filter((_, i) => !idx.has(i)); this.selLink = null; }, { structural: true });
+  }
+  moveNode(id: string, x: number, y: number) {
+    this.mutate(() => { (this.graph.layout ??= {})[id] = [Math.round(x), Math.round(y)]; }, { key: 'move:' + id, compile: false });
+  }
+  select(node: string | null, link: string | null = null) {
+    this.selNode = node; this.selLink = link;
+    if (node || link) this.tab = 'inspect';
+  }
+
+  say(msg: string) { this.toast = msg; setTimeout(() => { if (this.toast === msg) this.toast = ''; }, 3200); }
+
+  // ─── Lecture ─────────────────────────────────────────────────
+  seek(t: number) { this.t = Math.max(0, Math.min(this.duration, t)); }
+  togglePlay() {
+    if (!this.playing && this.t >= this.duration - 1e-3) this.t = 0;
+    this.playing = !this.playing;
+  }
+  tick(dt: number) {
+    if (!this.playing) return;
+    const n = this.t + dt * this.speed;
+    if (n >= this.duration) { this.t = this.duration; this.playing = false; } else this.t = n;
+  }
+}
+
+export const app = new App();

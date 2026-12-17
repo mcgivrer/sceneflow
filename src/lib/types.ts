@@ -63,6 +63,7 @@ export interface Problem {
   msg: string;
   nodeId?: string;
   linkId?: string;
+  fatal?: boolean;   // empêche la compilation
 }
 
 export interface Timeline {
@@ -72,6 +73,7 @@ export interface Timeline {
   tracks: Record<string, Key[]>;
   execs: Exec[];
   linkHits: Record<string, number>;   // nombre de passages par lien
+  linkTimes: Record<string, number[]>; // instants de passage par lien
   endReached: boolean;
   problems: Problem[];
   ms: number;

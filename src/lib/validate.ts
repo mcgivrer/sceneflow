@@ -43,15 +43,15 @@ export function validate(g: Graph): Problem[] {
   const ids = new Set(g.nodes.map((n) => n.id));
   const starts = g.nodes.filter((n) => n.type === 'start');
   const ends = g.nodes.filter((n) => n.type === 'end');
-  if (starts.length !== 1) P.push({ level: 'error', msg: `Il faut exactement 1 nœud Start (trouvé ${starts.length}).` });
-  if (ends.length !== 1) P.push({ level: 'error', msg: `Il faut exactement 1 nœud End (trouvé ${ends.length}).` });
+  if (starts.length !== 1) P.push({ level: 'error', msg: `Il faut exactement 1 nœud Start (trouvé ${starts.length}).`, fatal: true });
+  if (ends.length !== 1) P.push({ level: 'error', msg: `Il faut exactement 1 nœud End (trouvé ${ends.length}).`, fatal: true });
 
   g.links.forEach((l, i) => {
     const id = linkId(l, i);
-    if (!ids.has(l.from) || !ids.has(l.to)) P.push({ level: 'error', msg: `Lien ${l.from} → ${l.to} : nœud inconnu.`, linkId: id });
+    if (!ids.has(l.from) || !ids.has(l.to)) P.push({ level: 'error', msg: `Lien ${l.from} → ${l.to} : nœud inconnu.`, linkId: id, fatal: true });
     const from = g.nodes.find((n) => n.id === l.from), to = g.nodes.find((n) => n.id === l.to);
-    if (from && !KINDS[from.type].out) P.push({ level: 'error', msg: `${from.id} (${KINDS[from.type].label}) n'a pas de sortie.`, linkId: id });
-    if (to && !KINDS[to.type].in) P.push({ level: 'error', msg: `${to.id} (${KINDS[to.type].label}) n'a pas d'entrée.`, linkId: id });
+    if (from && !KINDS[from.type].out) P.push({ level: 'error', msg: `${from.id} (${KINDS[from.type].label}) n'a pas de sortie.`, linkId: id, fatal: true });
+    if (to && !KINDS[to.type].in) P.push({ level: 'error', msg: `${to.id} (${KINDS[to.type].label}) n'a pas d'entrée.`, linkId: id, fatal: true });
     if (l.if) { const e = checkExpr(l.if.replace(/^\s*=/, '')); if (e) P.push({ level: 'error', msg: `Condition « ${l.if} » : ${e}`, linkId: id }); }
     if (l.weight !== undefined && (!Number.isFinite(l.weight) || l.weight < 0)) P.push({ level: 'warn', msg: `Poids invalide sur ${l.from} → ${l.to}.`, linkId: id });
   });
@@ -88,12 +88,12 @@ export function validate(g: Graph): Problem[] {
   for (const c of sccs(g)) {
     const cyclic = c.length > 1 || g.links.some((l) => l.from === c[0] && l.to === c[0]);
     if (cyclic && !c.some((id) => g.nodes.find((n) => n.id === id)?.type === 'loop'))
-      P.push({ level: 'error', msg: `Cycle sans nœud Boucle (${c.join(' → ')}) : scénario infini.`, nodeId: c[0] });
+      P.push({ level: 'error', msg: `Cycle sans nœud Boucle (${c.join(' → ')}) : scénario infini.`, nodeId: c[0], fatal: true });
   }
   for (const n of g.nodes.filter((x) => x.type === 'loop')) {
     const outs = g.links.filter((l) => l.from === n.id);
     if (!outs.some((l) => /\bdone\b|\bi\b|\bcount\b/.test(l.if ?? '')))
-      P.push({ level: 'error', msg: `Boucle ${n.id} : aucun lien sortant conditionné (utilise done / !done).`, nodeId: n.id });
+      P.push({ level: 'error', msg: `Boucle ${n.id} : aucun lien sortant conditionné (utilise done / !done).`, nodeId: n.id, fatal: true });
   }
   return P;
 }

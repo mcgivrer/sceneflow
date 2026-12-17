@@ -86,10 +86,10 @@ export function truncateAfter(keys: Key[], t: number): Ease | undefined {
 
 // ─── Préréglages d'environnement ───────────────────────────────
 export const TIME_PRESETS: Record<string, Record<string, number | number[]>> = {
-  dawn:  { sun: 7,  sunAz: 95,  sunColor: [1, 0.66, 0.46], sunInt: 2.2, skyTop: [0.28, 0.36, 0.6],  skyBottom: [1, 0.7, 0.52],   ambient: 0.45, exposure: 1.0 },
-  day:   { sun: 52, sunAz: 140, sunColor: [1, 0.96, 0.9],  sunInt: 3.4, skyTop: [0.2, 0.44, 0.86], skyBottom: [0.74, 0.85, 0.96], ambient: 0.7,  exposure: 0.85 },
-  dusk:  { sun: 5,  sunAz: 255, sunColor: [1, 0.48, 0.26], sunInt: 2.0, skyTop: [0.18, 0.13, 0.36], skyBottom: [0.98, 0.46, 0.32], ambient: 0.38, exposure: 1.05 },
-  night: { sun: 38, sunAz: 210, sunColor: [0.55, 0.66, 1],  sunInt: 0.35, skyTop: [0.01, 0.015, 0.045], skyBottom: [0.05, 0.07, 0.14], ambient: 0.14, exposure: 1.25 }
+  dawn:  { sun: 7,  sunAz: 60,  sunColor: [1, 0.66, 0.46], sunInt: 2.2, skyTop: [0.28, 0.36, 0.6],  skyBottom: [1, 0.7, 0.52],   ambient: 0.45, exposure: 1.0 },
+  day:   { sun: 52, sunAz: 20, sunColor: [1, 0.96, 0.9],  sunInt: 3.4, skyTop: [0.2, 0.44, 0.86], skyBottom: [0.74, 0.85, 0.96], ambient: 0.7,  exposure: 0.85 },
+  dusk:  { sun: 5,  sunAz: 305, sunColor: [1, 0.48, 0.26], sunInt: 2.0, skyTop: [0.18, 0.13, 0.36], skyBottom: [0.98, 0.46, 0.32], ambient: 0.38, exposure: 1.05 },
+  night: { sun: 38, sunAz: 30, sunColor: [0.55, 0.66, 1],  sunInt: 0.55, skyTop: [0.01, 0.015, 0.045], skyBottom: [0.05, 0.07, 0.14], ambient: 0.3, exposure: 1.25 }
 };
 export const WEATHER_PRESETS: Record<string, Record<string, number>> = {
   clear: { fog: 0.004, rain: 0, wet: 0 },
@@ -99,7 +99,7 @@ export const WEATHER_PRESETS: Record<string, Record<string, number>> = {
 export const ENV_DEFAULT: Record<string, KeyValue> = {
   preset: 'studio', ...TIME_PRESETS.day, ...WEATHER_PRESETS.clear
 };
-export const CAM_DEFAULT: Record<string, KeyValue> = { pos: [0, 1.7, 9], look: [0, 1.2, 0], fov: 37.8 };
+export const CAM_DEFAULT: Record<string, KeyValue> = { pos: [0, 2, 10], look: [0, 1.4, 0], fov: 37.8 };
 
 export function hexToRgb(h: string): number[] {
   const m = /^#?([0-9a-f]{6})$/i.exec(String(h).trim());

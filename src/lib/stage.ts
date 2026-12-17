@@ -257,6 +257,9 @@ export class Stage {
   resize() {
     const w = Math.max(2, this.host.clientWidth), h = Math.max(2, this.host.clientHeight);
     this.w = w; this.h = h;
+    // pixel ratio relu à chaque redimensionnement (changement d'écran, zoom du navigateur)
+    const pr = Math.min(window.devicePixelRatio || 1, 1.5);
+    if (this.renderer.getPixelRatio() !== pr) { this.renderer.setPixelRatio(pr); this.composer?.setPixelRatio(pr); }
     this.renderer.setSize(w, h, false);
     this.composer?.setSize(w, h);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();

@@ -17,7 +17,7 @@ import type { Gesture } from './edit';
 const KEY = 'sceneflow.v1';
 /** Vue d'édition : clé séparée, jamais dans le scénario (DSL). */
 const VIEW_KEY = 'sceneflow.view.v1';
-export type Tab = 'inspect' | 'dsl' | 'intent' | 'problems';
+export type Tab = 'inspect' | 'dsl' | 'problems';
 export type NodeState = 'wait' | 'run' | 'done';
 
 function sccSize(comp: Map<string, number>, id: string) {

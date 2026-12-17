@@ -83,6 +83,19 @@ Dans la vue 3D, on manipule directement la scène ; chaque geste est écrit dans
 - **Position pilotée** : si un nœud Animer ou Script déplace l'entité à l'instant courant, un avertissement s'affiche dans la vue et seul le point de départ du nœud créateur est modifié.
 - **Deux caméras** : la *vue d'édition* (clic droit = orbite, Maj+clic droit ou clic molette = panoramique, molette = zoom, `F` = cadrer la sélection) ne modifie jamais le scénario ; son état est conservé dans une clé séparée du stockage local, hors DSL. « Caler le plan sur cette vue » écrit position, point visé (coordonnées) et focale du nœud caméra choisi ; « Revenir à la vue du plan » rend la main à la caméra du scénario. La vue active est affichée en permanence.
 
+## Disposition des vues
+
+- **Séparateurs glissables** entre palette, graphe, colonne de droite (vue 3D / panneaux) et timeline : souris et tactile (pointer events), clavier (flèches ±16 px, Maj ±64 px, Début/Fin = bornes), double-clic ou Entrée = taille par défaut. Bornes minimales selon la fenêtre.
+- Bouton **Disposition** (en-tête) : replier/afficher chaque vue et **Réinitialiser la disposition**. La disposition est mémorisée dans `localStorage` (clé `sceneflow.layout.v1`, format versionné, lecture protégée : contenu invalide = disposition par défaut).
+- **Vue 3D détachable** (étape A) : « Détacher » la transforme en panneau flottant (entête de glissement, poignées d'arête et de coin, plein écran, « Rattacher », flèches au clavier, Alt+flèches pour redimensionner). C'est le même élément DOM et le même contexte WebGL : sélection, gizmo et caméra d'édition fonctionnent à l'identique. Position et taille sont mémorisées et le panneau reste dans l'écran.
+- **Saisie d'intention** : une zone d'une ligne dans l'en-tête (Entrée = générer, Échap = annuler), boutons Générer / Retoucher animés pendant l'appel (état occupé, annulation, `prefers-reduced-motion` respecté), historique déroulant et popup d'aide « ? » (focus piégé, Échap, clic extérieur). Le mode démo simule au minimum 800 ms.
+
+### Étape B (conception, non implémentée) : vrai pop-out de fenêtre navigateur
+
+Principe : `window.open('', 'sceneflow-3d')` depuis un clic utilisateur ; la 2e fenêtre héberge un `Stage` (rendu three.js) et reçoit l'état par `BroadcastChannel('sceneflow')` : timeline compilée (structured clone), temps, sélection, options d'affichage, état de la caméra d'édition. Les gestes (clic, rectangle, gizmo) sont calculés dans la fenêtre qui les reçoit et renvoyés comme messages (`pick`, `gesture`) ; **la fenêtre principale reste l'unique propriétaire du graphe** (historique, compilation, sauvegarde) et rediffuse l'état. Le bundle monofichier est rechargé dans la 2e fenêtre avec `?role=view3d` (pas de réseau). Si le pop-up est bloqué (`window.open` renvoie `null`) : message lisible et repli sur le panneau flottant. Si la fenêtre principale se ferme, la 2e se ferme (événement `pagehide`) ; si la 2e se ferme, la vue se rattache.
+
+Risques : deux contextes WebGL et deux compositeurs (mémoire et GPU), synchronisation du temps de lecture (dérive, il faut un maître d'horloge), latence des gestes (aperçu local puis confirmation), état de sélection concurrent, blocage des pop-ups, `BroadcastChannel` limité à une même origine (le chargement en `file://` peut isoler les origines selon le navigateur), clavier et focus répartis sur deux fenêtres, taille des messages (timeline complète à chaque recompilation : envoyer un diff ou un numéro de révision).
+
 ## Limites connues
 
 Les performances sur GPU réel ne sont pas mesurées (captures faites en rendu logiciel) ; le chemin Gemini Nano réel et le Web Worker n'ont pas été exercés en test ; les nuages sont des sprites doux (pas de volumétrie) ; l'intérieur ne bloque pas la lumière du soleil ; ajouter `?debug` à l'URL expose `window.__app` et `window.__stage`.

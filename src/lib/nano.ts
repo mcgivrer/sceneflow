@@ -171,30 +171,52 @@ const INTENT_SYSTEM = `Tu es l'assistant d'un éditeur de scènes 3D. Réponds u
 Choisis le décor, l'heure et la météo parmi les valeurs autorisées, liste les objets (forme du catalogue, quantité) et le mouvement de caméra.
 N'écris jamais de code.`;
 
+/** Options d'un appel LLM : annulation et durée minimale (le mode démo simule ~800 ms pour que l'état « occupé » soit visible). */
+export interface GenOpts { signal?: AbortSignal; minMs?: number; }
+export const DEMO_MIN_MS = 800;
+/** Durée minimale du mode démo ; `?demoms=N` dans l'URL la remplace (outil de test : captures de l'état occupé). */
+const demoMs = () => { try { const v = Number(new URLSearchParams(location.search).get('demoms')); return Number.isFinite(v) && v > 0 ? v : DEMO_MIN_MS; } catch { return DEMO_MIN_MS; } };
+export class AbortError extends Error { constructor() { super('Génération annulée.'); this.name = 'AbortError'; } }
+const checkAbort = (signal?: AbortSignal) => { if (signal?.aborted) throw new AbortError(); };
+/** Attend ms millisecondes ; rejette avec AbortError dès que le signal est levé. */
+export function wait(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((res, rej) => {
+    if (signal?.aborted) return rej(new AbortError());
+    const t = setTimeout(() => { signal?.removeEventListener('abort', on); res(); }, Math.max(0, ms));
+    const on = () => { clearTimeout(t); rej(new AbortError()); };
+    signal?.addEventListener('abort', on, { once: true });
+  });
+}
+async function atLeast(t0: number, o: GenOpts) { await wait((o.minMs ?? demoMs()) - (Date.now() - t0), o.signal); }
+
 export interface IntentResult { graph: Graph; intent: Intent; mode: 'nano' | 'demo'; note: string; }
 
-export async function createSession(system: string, onProgress?: (p: number) => void): Promise<any> {
+export async function createSession(system: string, onProgress?: (p: number) => void, signal?: AbortSignal): Promise<any> {
   const lm = LM();
   const monitor = (m: any) => m.addEventListener('downloadprogress', (e: any) => onProgress?.(e.loaded));
-  try { return await lm.create({ initialPrompts: [{ role: 'system', content: system }], monitor }); }
-  catch { return await lm.create({ monitor }); }
+  try { return await lm.create({ initialPrompts: [{ role: 'system', content: system }], monitor, signal }); }
+  catch (e) { if (signal?.aborted) throw new AbortError(); void e; return await lm.create({ monitor, signal }); }
 }
 
-export async function intentFromText(text: string, onProgress?: (p: number) => void): Promise<IntentResult> {
+export async function intentFromText(text: string, onProgress?: (p: number) => void, o: GenOpts = {}): Promise<IntentResult> {
+  const t0 = Date.now(); checkAbort(o.signal);
   const st = await nanoStatus();
   if (st === 'available' || st === 'downloadable' || st === 'downloading') {
     try {
-      const session = await createSession(INTENT_SYSTEM, onProgress);
+      const session = await createSession(INTENT_SYSTEM, onProgress, o.signal);
       try {
-        const out = await session.prompt(text, { responseConstraint: INTENT_SCHEMA });
+        const out = await session.prompt(text, { responseConstraint: INTENT_SCHEMA, signal: o.signal });
         const intent = sanitizeIntent(JSON.parse(out));
         return { graph: intentToGraph(intent), intent, mode: 'nano', note: 'Intention interprétée par Gemini Nano (JSON contraint par schéma).' };
       } finally { session.destroy?.(); }
     } catch (e) {
+      if (o.signal?.aborted) throw new AbortError();
+      await atLeast(t0, o);
       const intent = demoIntent(text);
       return { graph: intentToGraph(intent), intent, mode: 'demo', note: `Nano a échoué (${(e as Error).message}) : mode démo par mots-clés.` };
     }
   }
+  await atLeast(t0, o);
   const intent = demoIntent(text);
   return { graph: intentToGraph(intent), intent, mode: 'demo', note: 'Gemini Nano indisponible dans ce navigateur : mode démo par mots-clés.' };
 }
@@ -381,22 +403,26 @@ export function applyOpsWithLast(g: Graph, ops: Op[]): { graph: Graph; log: stri
   return { graph: cur, log };
 }
 
-export async function retouch(text: string, g: Graph): Promise<RetouchResult> {
+export async function retouch(text: string, g: Graph, o: GenOpts = {}): Promise<RetouchResult> {
+  const t0 = Date.now(); checkAbort(o.signal);
   const st = await nanoStatus();
   if (st === 'available' || st === 'downloadable' || st === 'downloading') {
     try {
-      const session = await createSession(OPS_SYSTEM);
+      const session = await createSession(OPS_SYSTEM, undefined, o.signal);
       try {
-        const out = await session.prompt(`Graphe actuel :\n${summarizeGraph(g)}\n\nDemande : ${text}`, { responseConstraint: OPS_SCHEMA });
+        const out = await session.prompt(`Graphe actuel :\n${summarizeGraph(g)}\n\nDemande : ${text}`, { responseConstraint: OPS_SCHEMA, signal: o.signal });
         const ops = (JSON.parse(out).operations ?? []) as Op[];
         const r = applyOpsWithLast(g, ops);
         return { ...r, mode: 'nano', note: 'Retouches proposées par Gemini Nano.' };
       } finally { session.destroy?.(); }
     } catch (e) {
+      if (o.signal?.aborted) throw new AbortError();
+      await atLeast(t0, o);
       const r = applyOpsWithLast(g, demoOps(text, g));
       return { ...r, mode: 'demo', note: `Nano a échoué (${(e as Error).message}) : mode démo.` };
     }
   }
+  await atLeast(t0, o);
   const ops = demoOps(text, g);
   if (!ops.length) return { graph: g, log: ['Rien compris. Exemples : « ajoute une caisse rouge », « mets de la pluie », « passe en plein jour », « supprime la caisse », « relie hero à end », « durée de camA à 6 s »'], mode: 'demo', note: 'Mode démo par mots-clés.' };
   const r = applyOpsWithLast(g, ops);

@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { app } from '../lib/app.svelte';
   import { Stage, MODES } from '../lib/stage';
+  import { layout } from '../lib/layout.svelte';
   import { mergeSelection, nextSelection } from '../lib/edit';
 
   let host: HTMLDivElement;
@@ -53,6 +54,7 @@
 <section class="hud vp">
   <div class="cv" bind:this={host}></div>
   {#if failed}<div class="fail">Rendu 3D indisponible : {failed}</div>{/if}
+  <div class="hdr">
   <div class="bar">
     <div class="seg" role="group" aria-label="Mode d'affichage">
       {#each MODES as m}
@@ -61,8 +63,25 @@
     </div>
     <div class="r">
       <button class:on={showOpts} onclick={() => (showOpts = !showOpts)} title="Options d'ombres et d'éclairage">Options</button>
-      <button onclick={() => { big = !big; onbig?.(big); }} title="Agrandir / réduire le viewport">{big ? '⤡' : '⤢'}</button>
+      {#if layout.l.float.on}
+        <button class:on={layout.l.float.full} onclick={() => { layout.l.float.full = !layout.l.float.full; layout.save(); }} title="Plein écran de la fenêtre (double-clic sur l'entête aussi)" aria-pressed={layout.l.float.full}>Plein écran</button>
+        <button class="big" onclick={() => layout.attach()} title="Remettre la vue 3D dans la disposition">Rattacher</button>
+      {:else}
+        <button class="big" onclick={() => layout.detach()} title="Détacher la vue 3D en panneau flottant déplaçable et redimensionnable">Détacher</button>
+        <button onclick={() => { big = !big; onbig?.(big); }} title="Agrandir / réduire le viewport">{big ? '⤡' : '⤢'}</button>
+      {/if}
     </div>
+  </div>
+  <div class="tools" role="toolbar" aria-label="Outils de manipulation 3D">
+    <div class="seg" role="group" aria-label="Outil">
+      <button class="big" class:on={app.gizmoMode === 'select'} onclick={() => (app.gizmoMode = 'select')} title="Sélection seule (Q)" aria-pressed={app.gizmoMode === 'select'}>Sélection</button>
+      <button class="big" class:on={app.gizmoMode === 'move'} onclick={() => (app.gizmoMode = 'move')} title="Déplacer (W)" aria-pressed={app.gizmoMode === 'move'}>Déplacer</button>
+      <button class="big" class:on={app.gizmoMode === 'rotate'} onclick={() => (app.gizmoMode = 'rotate')} title="Tourner (E)" aria-pressed={app.gizmoMode === 'rotate'}>Tourner</button>
+    </div>
+    <button class="big" onclick={() => (app.gizmoSpace = app.gizmoSpace === 'world' ? 'local' : 'world')} title="Repère du gizmo : monde ou local (premier objet sélectionné)">Repère : {app.gizmoSpace === 'world' ? 'monde' : 'local'}</button>
+    <button class="big" class:on={app.snapOn} onclick={() => (app.snapOn = !app.snapOn)} aria-pressed={app.snapOn} title="Aimantation : grille {app.snapGrid} m, angle {app.snapAngle}°">Aimant. {app.snapOn ? 'on' : 'off'}</button>
+    {#if app.selEnts.length}<span class="chip sel" title="Entités sélectionnées (Échap pour désélectionner)">{app.selEnts.length} sél.</span>{/if}
+  </div>
   </div>
   {#if showOpts}
     <div class="opts hud">
@@ -78,16 +97,6 @@
     </div>
   {/if}
   {#if rect}<div class="rect" style="left:{rect.x}px;top:{rect.y}px;width:{rect.w}px;height:{rect.h}px"></div>{/if}
-  <div class="tools" role="toolbar" aria-label="Outils de manipulation 3D">
-    <div class="seg" role="group" aria-label="Outil">
-      <button class="big" class:on={app.gizmoMode === 'select'} onclick={() => (app.gizmoMode = 'select')} title="Sélection seule (Q)" aria-pressed={app.gizmoMode === 'select'}>Sélection</button>
-      <button class="big" class:on={app.gizmoMode === 'move'} onclick={() => (app.gizmoMode = 'move')} title="Déplacer (W)" aria-pressed={app.gizmoMode === 'move'}>Déplacer</button>
-      <button class="big" class:on={app.gizmoMode === 'rotate'} onclick={() => (app.gizmoMode = 'rotate')} title="Tourner (E)" aria-pressed={app.gizmoMode === 'rotate'}>Tourner</button>
-    </div>
-    <button class="big" onclick={() => (app.gizmoSpace = app.gizmoSpace === 'world' ? 'local' : 'world')} title="Repère du gizmo : monde ou local (premier objet sélectionné)">Repère : {app.gizmoSpace === 'world' ? 'monde' : 'local'}</button>
-    <button class="big" class:on={app.snapOn} onclick={() => (app.snapOn = !app.snapOn)} aria-pressed={app.snapOn} title="Aimantation : grille {app.snapGrid} m, angle {app.snapAngle}°">Aimant. {app.snapOn ? 'on' : 'off'}</button>
-    {#if app.selEnts.length}<span class="chip sel" title="Entités sélectionnées (Échap pour désélectionner)">{app.selEnts.length} sél.</span>{/if}
-  </div>
   <div class="vbar" role="group" aria-label="Caméra">
     <span class="view" class:edit={app.viewMode === 'edit'} data-view={app.viewMode} title="Vue affichée : la caméra du scénario (plan) ou la caméra libre d'édition">
       {app.viewMode === 'edit' ? 'VUE D\'ÉDITION · libre, hors scénario' : 'VUE DU PLAN · caméra du scénario'}
@@ -117,17 +126,18 @@
 <style>
   .vp { min-height: 0; position: relative; overflow: hidden; }
   .cv { position: absolute; inset: 0; background: #05080c; }
-  .bar { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; justify-content: space-between; gap: 8px; pointer-events: none; flex-wrap: wrap; }
+  .hdr { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; flex-direction: column; gap: 6px; pointer-events: none; z-index: 2; }
+  .bar { display: flex; justify-content: space-between; gap: 8px; pointer-events: none; flex-wrap: wrap; }
   .bar > * { pointer-events: auto; }
   .seg { display: flex; } .seg button { border-radius: 0; background: rgba(8, 13, 19, .8); } .seg button + button { margin-left: -1px; }
   .r { display: flex; gap: 6px; } .r button { background: rgba(8, 13, 19, .8); }
-  .opts { position: absolute; top: 50px; right: 8px; padding: 10px 12px; display: grid; gap: 8px; width: 270px; z-index: 3; }
+  .opts { position: absolute; top: 56px; right: 8px; padding: 10px 12px; display: grid; gap: 8px; width: 270px; z-index: 3; }
   .opts label { display: flex; gap: 8px; align-items: center; min-height: 28px; flex-wrap: wrap; }
   .opts select { width: auto; flex: 1; }
   .opts p { margin: 0; font-size: 11px; }
   .tc { position: absolute; left: 10px; bottom: 8px; font-size: 11px; color: var(--accent); background: rgba(5, 8, 12, .6); padding: 1px 6px; }
   .fail { position: absolute; inset: 0; display: grid; place-items: center; color: var(--err); padding: 20px; text-align: center; }
-.tools { position: absolute; top: 52px; left: 8px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; pointer-events: none; }
+.tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; pointer-events: none; }
   .tools > * { pointer-events: auto; background: rgba(8, 13, 19, .82); }
   .tools .seg { background: none; } .tools .seg button.on { background: rgba(94, 230, 208, .18); }
   .chip.sel { color: #7dfcff; border-color: #7dfcff; padding: 4px 9px; }
@@ -137,7 +147,7 @@
   .view.edit { border-color: var(--warn); color: var(--warn); }
   .camsel { width: auto; min-width: 140px; background: rgba(8, 13, 19, .9); }
   .rect { position: absolute; border: 1px dashed #7dfcff; background: rgba(125, 252, 255, .08); pointer-events: none; z-index: 2; }
-  .notice { position: absolute; left: 50%; top: 100px; transform: translateX(-50%); width: min(520px, 90%); background: rgba(24, 18, 6, .94); border: 1px solid var(--warn); padding: 10px 14px; z-index: 4; display: grid; gap: 4px; }
+  .notice { position: absolute; left: 50%; top: 120px; transform: translateX(-50%); width: min(520px, 90%); background: rgba(24, 18, 6, .94); border: 1px solid var(--warn); padding: 10px 14px; z-index: 4; display: grid; gap: 4px; }
   .notice p { margin: 0; color: var(--text); } .notice b { color: var(--warn); } .notice button { justify-self: end; min-height: 36px; }
   :global(.cv[data-view='edit']) { outline: 2px solid color-mix(in srgb, var(--warn) 70%, transparent); outline-offset: -2px; }
 </style>

@@ -2,6 +2,7 @@
 import type { Ease, EntityDef, Exec, Graph, Key, KeyValue, NodeDef, ParamValue, Problem, Timeline } from './types';
 import { KINDS, lensToFov } from './catalog';
 import { validate, linkId } from './validate';
+import { DEFAULT_LOOK, isLook } from './looks';
 import { evalExpr, isExpr, exprBody, makeMath } from './expr';
 import type { Scope } from './expr';
 import {
@@ -312,6 +313,17 @@ export function compile(g: Graph, seed: number = g.seed, opt: CompileOptions = {
         trk('cam.pos').move(t0, t1, pos, dose, e);
         if (look) trk('cam.look').move(t0, t1, look, dose, e);
         trk('cam.fov').move(t0, t1, lensToFov(num(P.lens, 35)), dose, e);
+        // ambiance de rendu : piste discrète (cible + origine) et progression du fondu 0 → 1 sur la durée du nœud
+        {
+          const amb = isLook(P.ambiance) ? P.ambiance : DEFAULT_LOOK;
+          if (amb !== DEFAULT_LOOK || T.has('cam.ambiance')) {
+            const prev = String(trk('cam.ambiance').at(t0) ?? DEFAULT_LOOK);
+            trk('cam.ambianceFrom').set(t0, prev);
+            trk('cam.ambiance').set(t0, amb);
+            const mix = trk('cam.ambianceMix');
+            if (t1 > t0 + 1e-9) { mix.set(t0, 0); mix.move(t0, t1, 1, 1, e); } else mix.set(t0, 1);
+          }
+        }
         doneExec();
         break;
       }

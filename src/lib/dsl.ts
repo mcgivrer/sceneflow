@@ -3,6 +3,7 @@ import YAML from 'yaml';
 import type { Graph, LinkDef, NodeDef, NodeKind, ParamValue } from './types';
 import { sanitizeMaterial, FAMILIES, BUMP_KINDS } from './materials';
 import { KINDS, SHAPES, MATERIALS, PRESETS, TIMES, WEATHERS, SEASONS, EASES } from './catalog';
+import { LOOK_IDS } from './looks';
 
 const RESERVED = new Set(['type', 'name', 'duration', 'ease', 'code']);
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -238,7 +239,8 @@ export const INTENT_SCHEMA: Record<string, unknown> = {
     },
     camera: {
       type: 'string', enum: ['fixe', 'travelling', 'plongee', 'contre-plongee', 'orbite']
-    }
+    },
+    ambiance: { type: 'string', enum: LOOK_IDS, description: 'ambiance de rendu cinéma des plans' }
   },
   required: ['decor', 'heure', 'meteo', 'objets']
 };

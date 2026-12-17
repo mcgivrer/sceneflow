@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "test": "esbuild tests/compile.test.ts tests/dsl.test.ts tests/nano.test.ts tests/materials.test.ts tests/edit.test.ts tests/layout.test.ts --bundle --packages=external --platform=node --format=esm --outdir=.tmp-test --out-extension:.js=.mjs --log-level=warning && node --test .tmp-test/*.mjs"
+    "test": "esbuild tests/compile.test.ts tests/dsl.test.ts tests/nano.test.ts tests/materials.test.ts tests/edit.test.ts tests/layout.test.ts tests/looks.test.ts --bundle --packages=external --platform=node --format=esm --outdir=.tmp-test --out-extension:.js=.mjs --log-level=warning && node --test .tmp-test/*.mjs"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^6.2.4",

@@ -1,5 +1,6 @@
 import type { NodeKind, ParamValue } from './types';
 import { MATERIAL_BANK } from './materials';
+import { DEFAULT_LOOK, LOOK_IDS, LOOK_LABELS } from './looks';
 
 export type ParamKind = 'number' | 'vec3' | 'color' | 'select' | 'text' | 'bool' | 'target';
 export interface ParamSpec {
@@ -38,6 +39,7 @@ export const LIGHT_KINDS = ['point', 'spot', 'directional'];
 export const EASES = ['linear', 'in', 'out', 'inOut'];
 
 export const LABELS: Record<string, string> = {
+  ...LOOK_LABELS,
   studio: 'Studio', 'sf-street': 'Ruelle SF', plaza: 'Esplanade', desert: 'Désert',
   dawn: 'Aube', day: 'Jour', dusk: 'Crépuscule', night: 'Nuit',
   clear: 'Dégagé', cloudy: 'Nuageux', fog: 'Brouillard', rain: 'Pluie', storm: 'Orage', snow: 'Neige', auto: 'Selon la saison',
@@ -129,9 +131,10 @@ export const KINDS: Record<NodeKind, KindSpec> = {
     params: [
       vec('pos', 'Position'),
       { key: 'look', label: 'Regarde', kind: 'target', hint: 'Identifiant d\'entité (hero) ou coordonnées "0,1,0"' },
-      { key: 'lens', label: 'Focale (mm)', kind: 'number', min: 10, max: 200, step: 1 }
+      { key: 'lens', label: 'Focale (mm)', kind: 'number', min: 10, max: 200, step: 1 },
+      { key: 'ambiance', label: 'Ambiance de rendu', kind: 'select', options: LOOK_IDS, hint: 'Look cinéma du plan (valeurs de STT). Fondu depuis l\'ambiance précédente sur la durée du nœud ; coupe franche si la durée est 0.' }
     ],
-    defaults: { pos: [0, 1.7, 9], look: '0,1.2,0', lens: 35 },
+    defaults: { pos: [0, 1.7, 9], look: '0,1.2,0', lens: 35, ambiance: DEFAULT_LOOK },
     help: 'Un plan. Durée 0 = coupe franche, sinon mouvement de caméra. Deux branches qui démarrent ensemble mélangent leurs mouvements selon leurs poids.'
   },
   animate: {

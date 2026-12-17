@@ -3,6 +3,7 @@
 import type { Graph, LinkDef, NodeDef, NodeKind, ParamValue } from './types';
 import { KINDS, SHAPES, MATERIALS, PRESETS, TIMES, WEATHERS, SEASONS, LABELS } from './catalog';
 import { INTENT_SCHEMA, OPS_SCHEMA, autoLayout } from './dsl';
+import { DEFAULT_LOOK, LOOK_IDS, isLook, lookFromText } from './looks';
 
 export type NanoState = 'available' | 'downloadable' | 'downloading' | 'unavailable' | 'absent';
 
@@ -22,7 +23,7 @@ export async function nanoStatus(): Promise<NanoState> {
 export interface IntentObject { nom: string; forme: string; materiau?: string; couleur?: string; position?: number[]; quantite?: number; }
 export interface Intent {
   titre?: string; decor: string; heure: string; meteo: string; saison?: string;
-  objets: IntentObject[]; camera?: string;
+  objets: IntentObject[]; camera?: string; ambiance?: string;
 }
 
 const pick = (v: unknown, list: string[], def: string) => (typeof v === 'string' && list.includes(v) ? v : def);
@@ -45,7 +46,7 @@ export function sanitizeIntent(raw: any): Intent {
   return {
     titre: typeof raw?.titre === 'string' ? raw.titre.slice(0, 60) : undefined,
     decor: pick(raw?.decor, PRESETS, 'sf-street'), heure: pick(raw?.heure, TIMES, 'day'), meteo: pick(raw?.meteo, WEATHERS, 'clear'), saison: pick(raw?.saison, SEASONS, 'summer'),
-    objets, camera: pick(raw?.camera, CAMS, 'fixe')
+    objets, camera: pick(raw?.camera, CAMS, 'fixe'), ambiance: pick(raw?.ambiance, LOOK_IDS, DEFAULT_LOOK)
   };
 }
 
@@ -111,7 +112,7 @@ export function intentToGraph(intent: Intent): Graph {
     orbite: [[[8, 1.8, 0], [0, 1.2, 0], 0], [[0, 1.8, 8], [0, 1.2, 0], 3], [[-8, 1.8, 0], [0, 1.2, 0], 3]]
   };
   for (const [pos, look, d] of cams[intent.camera ?? 'fixe'] ?? cams.fixe) {
-    const c = add(newNode(g, 'camera', { pos, look: look.join(','), lens: 35 }, d ? 'Mouvement' : 'Plan', 'cam'));
+    const c = add(newNode(g, 'camera', { pos, look: look.join(','), lens: 35, ambiance: intent.ambiance && isLook(intent.ambiance) ? intent.ambiance : DEFAULT_LOOK }, d ? 'Mouvement' : 'Plan', 'cam'));
     c.duration = d;
     chain(c.id);
   }
@@ -164,11 +165,11 @@ export function demoIntent(text: string): Intent {
   }
   if (!objets.length) objets.push({ nom: 'Personnage', forme: 'character', quantite: 1 });
   const camera = /contre-?plong/.test(s) ? 'contre-plongee' : /plong/.test(s) ? 'plongee' : /orbite|tourne autour|360/.test(s) ? 'orbite' : /travelling|traveling|avance|suit/.test(s) ? 'travelling' : 'fixe';
-  return { titre: text.trim().slice(0, 48) || 'Scène', decor, heure, meteo, saison, objets, camera };
+  return { titre: text.trim().slice(0, 48) || 'Scène', decor, heure, meteo, saison, objets, camera, ambiance: lookFromText(s) ?? DEFAULT_LOOK };
 }
 
 const INTENT_SYSTEM = `Tu es l'assistant d'un éditeur de scènes 3D. Réponds uniquement par un objet JSON conforme au schéma.
-Choisis le décor, l'heure et la météo parmi les valeurs autorisées, liste les objets (forme du catalogue, quantité) et le mouvement de caméra.
+Choisis le décor, l'heure et la météo parmi les valeurs autorisées, liste les objets (forme du catalogue, quantité), le mouvement de caméra et, si demandé, l'ambiance de rendu.
 N'écris jamais de code.`;
 
 /** Options d'un appel LLM : annulation et durée minimale (le mode démo simule ~800 ms pour que l'état « occupé » soit visible). */
@@ -348,6 +349,9 @@ export function demoOps(text: string, g: Graph): Op[] {
   for (const [re, p] of [[/ruelle|\brue\b/, 'sf-street'], [/esplanade|\bplace\b/, 'plaza'], [/desert/, 'desert'], [/foret/, 'forest'], [/plage/, 'beach'], [/montagne/, 'mountain'], [/medieval|moyen-age/, 'medieval'], [/interieur|salon/, 'interior'], [/studio/, 'studio']] as const)
     if (/decor|passe|cadre|lieu/.test(s) && re.test(s)) setEnv('preset', p);
 
+  // ambiance de rendu : appliquée à tous les plans (nœuds Caméra)
+  const lk = lookFromText(s);
+  if (lk) for (const n of g.nodes) if (n.type === 'camera') ops.push({ op: 'regler', noeud: n.id, cle: 'ambiance', valeur: lk });
   const rm = /(?:supprime|enleve|retire|efface)\s+(?:le |la |l'|les |un |une )?([\w'-]+)/.exec(s);
   if (rm) ops.push({ op: 'supprimer', noeud: resolveRef(g, rm[1]) });
   const link = /relie\s+(?:le |la |l')?([\w-]+)\s+(?:a|à|et|avec|vers)\s+(?:le |la |l')?([\w-]+)/.exec(s);

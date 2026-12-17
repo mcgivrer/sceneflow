@@ -15,6 +15,9 @@ import { activeCameraNodes, entitiesOfNode, nodeCounts, writeCamera, writeGestur
 import type { Gesture } from './edit';
 import { applyMaterial, materialTargets } from './accordion';
 import { layout } from './layout.svelte';
+import { copyNodes, pasteNodes } from './nodemenu';
+import type { NodeClip } from './nodemenu';
+import { copyText } from './clipboard';
 
 const KEY = 'sceneflow.v1';
 /** Vue d'édition : clé séparée, jamais dans le scénario (DSL). */
@@ -38,6 +41,10 @@ class App {
   playing = $state(false);
   speed = $state(1);
   selNode = $state<string | null>('lamps');
+  selNodes = $state<string[]>(['lamps']);          // sélection multiple du graphe (selNode = le nœud unique, sinon null)
+  /** Presse-papiers interne de nœuds (jamais lu depuis le presse-papiers système). */
+  clip = $state.raw<NodeClip | null>(null);
+  private pasteN = 0;
   selLink = $state<string | null>(null);
   runView = $state(true);
   mode = $state<DisplayMode>('render');
@@ -135,7 +142,7 @@ class App {
       const raw = localStorage.getItem(KEY);
       if (!raw) return;
       const r = normalizeGraph(JSON.parse(raw));
-      if (r.graph && r.graph.nodes.length) { autoLayout(r.graph); this.graph = r.graph; this.selNode = null; }
+      if (r.graph && r.graph.nodes.length) { autoLayout(r.graph); this.graph = r.graph; this.selNode = null; this.selNodes = []; }
     } catch { /* stockage indisponible : on garde l'exemple */ }
   }
   private scheduleSave() {
@@ -170,6 +177,7 @@ class App {
     if (r.graph) {
       autoLayout(r.graph); this.graph = r.graph;
       if (this.selNode && !r.graph.nodes.some((n) => n.id === this.selNode)) this.selNode = null;
+      this.selNodes = this.selNodes.filter((i) => r.graph!.nodes.some((n) => n.id === i));
       this.selLink = null;
     }
   }
@@ -210,7 +218,7 @@ class App {
   }
 
   replaceGraph(g: Graph) {
-    this.mutate(() => { autoLayout(g); this.graph = g; this.selNode = null; this.selLink = null; this.t = 0; this.fit++; }, { structural: true });
+    this.mutate(() => { autoLayout(g); this.graph = g; this.selNode = null; this.selNodes = []; this.selLink = null; this.t = 0; this.fit++; }, { structural: true });
   }
   /** Remplace le contenu du graphe (édition DSL, retouches) en gardant la sélection si possible. */
   setGraph(g: Graph, key?: string) {
@@ -237,7 +245,7 @@ class App {
       const lay = this.graph.layout ??= {};
       lay[id] = pos ? [Math.round(pos.x), Math.round(pos.y)] : anchor && lay[anchor.id] ? [lay[anchor.id][0] + 240, lay[anchor.id][1] + 90] : [40, 40];
       if (anchor && KINDS[anchor.type].out && spec.in && !this.graph.links.some((l) => l.from === anchor.id)) this.graph.links.push({ from: anchor.id, to: id });
-      this.selNode = id; this.selLink = null;
+      this.selNode = id; this.selNodes = [id]; this.selLink = null;
     }, { structural: true });
     return id;
   }
@@ -249,6 +257,7 @@ class App {
       this.graph.links = this.graph.links.filter((l) => !del.includes(l.from) && !del.includes(l.to));
       for (const id of del) delete this.graph.layout?.[id];
       if (this.selNode && del.includes(this.selNode)) this.selNode = null;
+      this.selNodes = this.selNodes.filter((i) => !del.includes(i));
       this.selLink = null;
     }, { structural: true });
   }
@@ -266,11 +275,62 @@ class App {
   }
   /** Sélection depuis le graphe : un nœud Objet/Lampe sélectionne aussi ses entités dans la vue 3D. */
   select(node: string | null, link: string | null = null) {
-    this.selNode = node; this.selLink = link;
+    this.selNode = node; this.selNodes = node ? [node] : []; this.selLink = link;
     if (node || link) layout.reveal('inspect');
     const n = this.node(node);
     this.selEnts = n && (n.type === 'object' || n.type === 'light') ? entitiesOfNode(this.tl, n.id) : [];
   }
+  /** Sélection (multiple) depuis le graphe : un seul nœud = sélection ordinaire, plusieurs = pas de nœud courant. */
+  setNodeSelection(ids: string[]) {
+    if (ids.length === 1) { if (this.selNodes.length !== 1 || this.selNodes[0] !== ids[0]) this.select(ids[0]); return; }
+    if (ids.length === this.selNodes.length && ids.every((i) => this.selNodes.includes(i))) return;   // rien de changé (évite les boucles avec le graphe visuel)
+    if (!ids.length) { this.selNodes = []; this.selNode = null; return; }
+    this.selNodes = ids; this.selNode = null; this.selLink = null; this.selEnts = [];
+  }
+  selectAll() { this.setNodeSelection(this.graph.nodes.map((n) => n.id)); }
+
+  // ─── Presse-papiers de nœuds (menu contextuel et raccourcis) ──
+  /** Copie (hors Start/End) dans le presse-papiers interne ; le système n'est écrit qu'en essayant, sans jamais bloquer ni lever. */
+  copyNodes(ids: string[]): boolean {
+    const c = copyNodes(this.graph, ids);
+    if (!c) { this.say('Start et End ne se copient pas (un seul de chaque).'); return false; }
+    this.clip = c; this.pasteN = 0;
+    try { void copyText(JSON.stringify({ sceneflow: 'nodes', nodes: c.nodes, links: c.links })).catch(() => {}); } catch { /* presse-papiers système refusé : sans importance */ }
+    this.say(`${c.nodes.length} nœud${c.nodes.length > 1 ? 's' : ''} copié${c.nodes.length > 1 ? 's' : ''}.`);
+    return true;
+  }
+  /** Coupe : copie puis supprime, en un seul pas d'historique. */
+  cutNodes(ids: string[]): boolean {
+    if (!this.copyNodes(ids)) return false;
+    this.removeNodes(ids);
+    this.say(`${this.clip!.nodes.length} nœud${this.clip!.nodes.length > 1 ? 's' : ''} coupé${this.clip!.nodes.length > 1 ? 's' : ''} (annulable : Ctrl+Z).`);
+    return true;
+  }
+  /** Colle le presse-papiers (au point `at`, sinon décalé de 30 px par collage successif) : un seul pas d'historique. */
+  pasteNodes(at?: { x: number; y: number }): string[] {
+    const c = this.clip;
+    if (!c) { this.say('Presse-papiers vide : copie ou coupe d\'abord des nœuds.'); return []; }
+    this.pasteN++;
+    let added: string[] = [];
+    this.mutate(() => {
+      added = pasteNodes(this.graph, c, { at, shift: at ? 0 : 30 * this.pasteN });
+      this.selNodes = added; this.selNode = added.length === 1 ? added[0] : null; this.selLink = null;
+    }, { structural: true });
+    this.say(`${added.length} nœud${added.length > 1 ? 's' : ''} collé${added.length > 1 ? 's' : ''} (annulable : Ctrl+Z).`);
+    return added;
+  }
+  /** Duplique : copie interne puis collage décalé, sans toucher au presse-papiers. */
+  duplicateNodes(ids: string[]): string[] {
+    const c = copyNodes(this.graph, ids);
+    if (!c) { this.say('Start et End ne se dupliquent pas (un seul de chaque).'); return []; }
+    let added: string[] = [];
+    this.mutate(() => { added = pasteNodes(this.graph, c, { shift: 40 }); this.selNodes = added; this.selNode = added.length === 1 ? added[0] : null; this.selLink = null; }, { structural: true });
+    this.say(`${added.length} nœud${added.length > 1 ? 's' : ''} dupliqué${added.length > 1 ? 's' : ''} (annulable : Ctrl+Z).`);
+    return added;
+  }
+  /** Sélection de nœuds du graphe : la multi-sélection, sinon le nœud courant. */
+  get nodeSel(): string[] { return this.selNodes.length ? this.selNodes : this.selNode ? [this.selNode] : []; }
+
   /** Sélection depuis la vue 3D : le nœud créateur unique devient le nœud courant (sans changer d'onglet). */
   setEntSelection(ids: string[]) {
     this.selEnts = ids;

@@ -11,6 +11,16 @@ import { makeMaterial } from './matfactory';
 import { cameraLook } from './camera';
 import { buildExtraDecor } from './decor';
 import type { DecorKit } from './decor';
+import { Gizmo } from './gizmo';
+import type { GizmoMode, GizmoSpace, Snap } from './gizmo';
+import { entityStates, transformStates } from './edit';
+import type { EntState, Gesture } from './edit';
+
+export type ViewMode = 'plan' | 'edit';
+/** État de la caméra d'édition (orbite). Conservé hors du scénario. */
+export interface EditCamState { target: [number, number, number]; dist: number; yaw: number; pitch: number; fov: number; }
+export interface Preview { pos?: number[]; rot?: number[]; aim?: number[]; }
+export interface RectPx { x0: number; y0: number; x1: number; y1: number; }
 
 export type DisplayMode = 'wire' | 'face' | 'shadow' | 'material' | 'render';
 /** pointShadows : nombre max de lampes ponctuelles qui projettent des ombres (cube shadow map = 6 rendus de scène par lampe et par image).
@@ -54,19 +64,42 @@ const srgb = (c: THREE.Color, v: number[]) => c.setRGB(v[0], v[1], v[2], THREE.S
 
 interface Ent {
   id: string; kind: string; group: THREE.Group; light?: THREE.Light; bulb?: THREE.Mesh; target?: THREE.Object3D;
-  tintMeshes: THREE.Mesh[]; fixedTint: boolean; createdAt: number;
+  tintMeshes: THREE.Mesh[]; fixedTint: boolean; createdAt: number; live: boolean;
 }
 
 export class Stage {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(38, 1, 0.1, 1200);
+  readonly editCam = new THREE.PerspectiveCamera(45, 1, 0.1, 1200);
+  viewMode: ViewMode = 'plan';
+  private orbit: EditCamState = { target: [0, 1, 0], dist: 14, yaw: 0.6, pitch: 0.4, fov: 45 };
+  private editReady = false;
+  private renderPass!: RenderPass;
+  private overlay = new THREE.Scene();
+  private gizmo = new Gizmo();
+  private selGroup = new THREE.Group();
+  private selIds: string[] = [];
+  private gMode: GizmoMode = 'select'; private gSpace: GizmoSpace = 'world';
+  private preview = new Map<string, Preview>();
+  private gBase: EntState[] | null = null; private gLast: Gesture | null = null;
+  private press: { x: number; y: number; shift: boolean; rect: boolean } | null = null;
+  private camDrag: { x: number; y: number; pan: boolean } | null = null;
+  private ray = new THREE.Raycaster();
+  onPick?: (id: string | null, shift: boolean) => void;
+  onRect?: (r: RectPx | null, ids: string[] | null, shift: boolean) => void;
+  /** Renvoie false si le geste n'a rien écrit (l'aperçu est alors annulé). */
+  onGesture?: (g: Gesture) => boolean;
+  onEditCam?: (s: EditCamState) => void;
+  onNeedEdit?: () => void;
   private composer!: EffectComposer;
   private bloomPass!: UnrealBloomPass;
   private raf = 0;
   private ro: ResizeObserver;
   private disposed = false;
   private w = 1; private h = 1;
+  /** Caméra effectivement rendue. */
+  get cam(): THREE.PerspectiveCamera { return this.viewMode === 'edit' ? this.editCam : this.camera; }
 
   private sky: THREE.Mesh;
   private skyMat: THREE.ShaderMaterial;
@@ -195,6 +228,7 @@ export class Stage {
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
     this.resize();
+    this.bindInput();
     const loop = () => {
       if (this.disposed) return;
       this.raf = requestAnimationFrame(loop);
@@ -213,7 +247,8 @@ export class Stage {
   private buildComposer() {
     const rt = new THREE.WebGLRenderTarget(this.w, this.h, { type: THREE.HalfFloatType, samples: 4 });
     this.composer = new EffectComposer(this.renderer, rt);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.renderPass = new RenderPass(this.scene, this.camera);
+    this.composer.addPass(this.renderPass);
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(this.w, this.h), 0.32, 0.5, 1.0);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
@@ -224,8 +259,8 @@ export class Stage {
     this.w = w; this.h = h;
     this.renderer.setSize(w, h, false);
     this.composer?.setSize(w, h);
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
+    this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    this.editCam.aspect = w / h; this.editCam.updateProjectionMatrix();
   }
 
   setMode(m: DisplayMode) { this.mode = m; this.applyMode(); }
@@ -286,13 +321,15 @@ export class Stage {
   // ─── Timeline ────────────────────────────────────────────────
   setTimeline(tl: Timeline) {
     this.tl = tl;
+    this.preview.clear();
     for (const e of this.ents.values()) { this.root.remove(e.group); this.disposeGroup(e.group); if (e.light) this.root.remove(e.light); if (e.target) this.root.remove(e.target); }
     this.ents.clear();
     for (const def of Object.values(tl.entities)) {
       if (def.kind === 'object') {
         const { group, tintMeshes, fixedTint } = this.buildShape(String(def.fixed.shape), String(def.fixed.material));
+        group.userData.entId = def.id;
         this.root.add(group);
-        this.ents.set(def.id, { id: def.id, kind: 'object', group, tintMeshes, fixedTint, createdAt: def.createdAt });
+        this.ents.set(def.id, { id: def.id, kind: 'object', group, tintMeshes, fixedTint, createdAt: def.createdAt, live: false });
       } else if (def.kind === 'light') {
         const group = new THREE.Group();
         const kind = String(def.fixed.kind);
@@ -305,11 +342,12 @@ export class Stage {
         else light = new THREE.PointLight(0xffffff, 1, 0, 2);
         this.root.add(group, light);
         if (target) this.root.add(target);
-        this.ents.set(def.id, { id: def.id, kind: 'light', group, light, bulb, target, tintMeshes: [], fixedTint: false, createdAt: def.createdAt });
+        this.ents.set(def.id, { id: def.id, kind: 'light', group, light, bulb, target, tintMeshes: [], fixedTint: false, createdAt: def.createdAt, live: false });
       }
     }
     this.rankShadowLights();
     this.applyMode();
+    this.selIds = this.selIds.filter((id) => this.ents.has(id));
   }
 
   private shadowRank: string[] = [];
@@ -509,7 +547,10 @@ export class Stage {
     const t0 = performance.now();
     this.apply();
     this.rainMat.uniforms.uTime.value = this.t;
+    const cam = this.cam;
+    this.renderPass.camera = cam;
     this.composer.render();
+    this.drawOverlay(cam);
     const dt = performance.now() - t0;
     this.fps = this.fps * 0.9 + (1000 / Math.max(1, dt)) * 0.1;
     this.onFrame?.(dt);
@@ -546,8 +587,9 @@ export class Stage {
       srgb(m.uniforms.uTop.value, topG); srgb(m.uniforms.uBottom.value, botG);
       m.uniforms.uSunDir.value.copy(dir); srgb(m.uniforms.uSunCol.value, sunC);
     }
-    this.sky.position.copy(this.camera.position);
-    this.stars.position.copy(this.camera.position);
+    // le ciel suit la caméra rendue (plan ou édition)
+    this.sky.position.copy(this.cam.position);
+    this.stars.position.copy(this.cam.position);
     (this.stars.material as THREE.PointsMaterial).opacity = Math.max(0, Math.min(1, 1 - (top[0] + top[1] + top[2]) * 6)) * (1 - Math.min(1, fog * 8)) * (1 - cloud);
 
     srgb(this.sun.color, sunC); this.sun.intensity = sunInt;
@@ -566,7 +608,7 @@ export class Stage {
     const wx = this.mode === 'render' && !indoor;
     this.rain.visible = wx; this.snowPts.visible = wx && snow > 0.01;
     // nuages : suivent la caméra, opacité = couverture
-    this.clouds.position.set(this.camera.position.x, 0, this.camera.position.z);
+    this.clouds.position.set(this.cam.position.x, 0, this.cam.position.z);
     const cmul = this.mode === 'material' || this.mode === 'render' ? (indoor ? 0 : 1) : 0;
     for (const c of this.clouds.children) { const mm = (c as THREE.Sprite).material; mm.opacity = Math.min(0.85, cloud * 0.8) * cmul; srgb(mm.color, [0.55 + 0.4 * (1 - storm * 0.6) * (1 - cloud * 0.3) + flash * 0.4, 0.58 + 0.38 * (1 - storm * 0.6) * (1 - cloud * 0.3) + flash * 0.4, 0.64 + 0.34 * (1 - storm * 0.6) * (1 - cloud * 0.3) + flash * 0.4].map((x) => Math.min(1.4, x * (0.25 + 1.4 * (topG[0] + topG[1] + topG[2]))))); }
     // éclair : tracé en zigzag déterministe (graine de la timeline)
@@ -622,6 +664,7 @@ export class Stage {
     const fov = num(evalTrack(tl?.tracks['cam.fov'], t), 38);
     if (Math.abs(this.camera.fov - fov) > 1e-3) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
 
+    this.updateEditCam();
     this.bloomPass.enabled = this.bloomOn;
     this.bloomPass.strength = 0.28 + wet * 0.12;
 
@@ -630,18 +673,21 @@ export class Stage {
       const tr = (p: string) => evalTrack(tl?.tracks[`${e.id}.${p}`], t);
       if (e.kind === 'object') {
         const s = tr('scale');
-        const p = tr('pos'), r = tr('rot'), c = tr('color');
+        const pv = this.preview.get(e.id);
+        const p = pv?.pos ?? tr('pos'), r = pv?.rot ?? tr('rot'), c = tr('color');
         e.group.visible = isNum(s) && isVec(p) && s > 0.001;
+        e.live = e.group.visible;
         if (!e.group.visible) continue;
         e.group.position.set(...(p as [number, number, number]));
         if (isVec(r)) e.group.rotation.set(r[0] * Math.PI / 180, r[1] * Math.PI / 180, r[2] * Math.PI / 180, 'YXZ');
         e.group.scale.setScalar(s as number);
         if (isVec(c) && !e.fixedTint) for (const m of e.tintMeshes) this.tint(m, c);
       } else {
-        const inten = num(tr('intensity'), 0), p = tr('pos'), c = col(tr('color'), [1, 0.8, 0.5]), a = tr('aim');
+        const pv = this.preview.get(e.id);
+        const inten = num(tr('intensity'), 0), p = pv?.pos ?? tr('pos'), c = col(tr('color'), [1, 0.8, 0.5]), a = pv?.aim ?? tr('aim');
         const l = e.light!;
         const live = isVec(p) && t >= e.createdAt - 1e-6;
-        l.visible = live;
+        l.visible = live; e.live = live;
         if (!live) { e.group.visible = false; continue; }
         const pp = p as number[];
         l.position.set(pp[0], pp[1], pp[2]); e.group.position.copy(l.position);
@@ -668,6 +714,196 @@ export class Stage {
     }
   }
 
+  // ─── Caméra d'édition ────────────────────────────────────────
+  private updateEditCam() {
+    const o = this.orbit, c = Math.cos(o.pitch);
+    this.editCam.position.set(o.target[0] + o.dist * Math.sin(o.yaw) * c, o.target[1] + o.dist * Math.sin(o.pitch), o.target[2] + o.dist * Math.cos(o.yaw) * c);
+    this.editCam.lookAt(o.target[0], o.target[1], o.target[2]);
+    this.editCam.updateMatrixWorld();
+    if (Math.abs(this.editCam.fov - o.fov) > 1e-3) { this.editCam.fov = o.fov; this.editCam.updateProjectionMatrix(); }
+  }
+  /** Reprend la pose de la caméra du plan comme point de départ de l'orbite. */
+  editFromPlan() {
+    const cp = this.camera.position;
+    const look = cameraLook(this.tl, this.t);
+    const t = new THREE.Vector3(look[0], look[1], look[2]);
+    const off = cp.clone().sub(t); let d = off.length();
+    if (d < 1) { t.copy(cp).addScaledVector(this.camera.getWorldDirection(new THREE.Vector3()), 8); off.copy(cp).sub(t); d = off.length(); }
+    this.orbit = { target: [t.x, t.y, t.z], dist: d, yaw: Math.atan2(off.x, off.z), pitch: Math.asin(Math.max(-1, Math.min(1, off.y / d))), fov: this.camera.fov };
+    this.editReady = true; this.onEditCam?.(this.getEditState());
+  }
+  setEditState(st: EditCamState | null) { if (st) { this.orbit = { ...st, target: [...st.target] as [number, number, number] }; this.editReady = true; } }
+  getEditState(): EditCamState { return { ...this.orbit, target: [...this.orbit.target] as [number, number, number] }; }
+  setViewMode(m: ViewMode) {
+    if (m === 'edit' && !this.editReady) this.editFromPlan();
+    this.viewMode = m;
+    this.host.dataset.view = m;
+  }
+  /** Pose de la caméra d'édition (pour caler la caméra du plan). */
+  editPose() { this.updateEditCam(); const o = this.orbit; return { pos: this.editCam.position.toArray() as [number, number, number], look: [...o.target] as [number, number, number], fov: o.fov }; }
+  /** Recentre la vue d'édition sur des entités (touche F). */
+  focus(ids: string[]) {
+    const b = new THREE.Box3();
+    for (const id of ids) { const e = this.ents.get(id); if (e?.live) b.union(this.boxOf(e)); }
+    if (b.isEmpty()) return false;
+    const c = b.getCenter(new THREE.Vector3()), r = b.getSize(new THREE.Vector3()).length() / 2;
+    this.orbit.target = [c.x, c.y, c.z];
+    this.orbit.dist = Math.max(3, ((r + 0.5) / Math.sin((this.orbit.fov * Math.PI) / 360)) * 0.9);
+    this.onEditCam?.(this.getEditState());
+    return true;
+  }
+
+  // ─── Sélection et gizmo ──────────────────────────────────────
+  setSelection(ids: string[]) { this.selIds = ids.filter((i) => this.ents.has(i)); }
+  setGizmo(mode: GizmoMode, space: GizmoSpace, snap: Snap) { this.gMode = mode; this.gSpace = space; this.gizmo.snap = snap; }
+  private boxOf(e: Ent): THREE.Box3 {
+    if (e.kind === 'light') return new THREE.Box3().setFromCenterAndSize(e.group.position, new THREE.Vector3(0.5, 0.5, 0.5));
+    return new THREE.Box3().setFromObject(e.group);
+  }
+  private outlines: THREE.LineSegments[] = [];
+  private outlineAt(i: number) {
+    if (!this.outlines[i]) {
+      const l = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({ color: 0x7dfcff, depthTest: false, transparent: true, opacity: 0.95, toneMapped: false }));
+      l.renderOrder = 998; this.outlines[i] = l; this.selGroup.add(l);
+    }
+    return this.outlines[i];
+  }
+  private drawOverlay(cam: THREE.PerspectiveCamera) {
+    if (!this.overlay.children.length) this.overlay.add(this.selGroup, this.gizmo.group);
+    const live = this.selIds.map((id) => this.ents.get(id)).filter((e): e is Ent => !!e && e.live);
+    this.outlines.forEach((l) => (l.visible = false));
+    live.forEach((e, i) => {
+      const l = this.outlineAt(i), b = this.boxOf(e); const sz = b.getSize(new THREE.Vector3()).addScalar(0.08);
+      l.visible = true; b.getCenter(l.position); l.scale.copy(sz);
+    });
+    // gizmo : pivot au centre de la sélection, repère local = premier objet
+    if (live.length && this.gMode !== 'select') {
+      const c = new THREE.Vector3(); live.forEach((e) => c.add(e.group.position)); c.multiplyScalar(1 / live.length);
+      const first = live[0];
+      this.gizmo.place(this.gMode, this.gSpace, [c.x, c.y, c.z], first.kind === 'object' ? first.group.quaternion : null);
+    } else if (!this.gizmo.dragging) this.gizmo.place('select', 'world', null, null);
+    this.gizmo.update(cam, this.h);
+    const ac = this.renderer.autoClear;
+    this.renderer.autoClear = false; this.renderer.clearDepth();
+    this.renderer.render(this.overlay, cam);
+    this.renderer.autoClear = ac;
+  }
+  /** Position écran (px CSS dans le canvas) du centre d'une entité, ou null si hors champ. */
+  screenOf(id: string): { x: number; y: number } | null {
+    const e = this.ents.get(id); if (!e?.live) return null;
+    this.cam.updateMatrixWorld();
+    const v = this.boxOf(e).getCenter(new THREE.Vector3()).project(this.cam);
+    if (v.z > 1 || v.z < -1) return null;
+    return { x: ((v.x + 1) / 2) * this.w, y: ((1 - v.y) / 2) * this.h };
+  }
+  /** Position écran du pivot du gizmo et de ses poignées (diagnostic / tests scriptés). */
+  gizmoScreen(handle: string): { x: number; y: number } | null { return this.gizmo.screenOf(handle, this.cam, this.w, this.h); }
+  private ndc(ev: { clientX: number; clientY: number }) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+  }
+  private visibleChain(o: THREE.Object3D) { for (let p: THREE.Object3D | null = o; p; p = p.parent) if (!p.visible) return false; return true; }
+  /** Entité sous le pointeur : maillages des objets, proximité du rayon pour les lampes. */
+  pickAt(ndc: THREE.Vector2): string | null {
+    const cam = this.cam; cam.updateMatrixWorld(); this.ray.setFromCamera(ndc, cam);
+    let best: string | null = null, bd = Infinity;
+    const objs = [...this.ents.values()].filter((e) => e.kind === 'object' && e.live).map((e) => e.group);
+    for (const h of this.ray.intersectObjects(objs, true)) {
+      if (!this.visibleChain(h.object) || (h.object as THREE.Line).isLine) continue;
+      let o: THREE.Object3D | null = h.object; while (o && !o.userData.entId) o = o.parent;
+      if (o) { bd = h.distance; best = o.userData.entId as string; }
+      break;
+    }
+    for (const e of this.ents.values()) {
+      if (e.kind !== 'light' || !e.live) continue;
+      const p = e.group.position, d = p.distanceTo(cam.position);
+      if (this.ray.ray.distanceToPoint(p) < Math.max(0.35, d * 0.025) && d - 0.5 < bd) { bd = d - 0.5; best = e.id; }
+    }
+    return best;
+  }
+  private rectIds(r: RectPx): string[] {
+    const out: string[] = [];
+    for (const e of this.ents.values()) { const s = this.screenOf(e.id); if (s && s.x >= Math.min(r.x0, r.x1) && s.x <= Math.max(r.x0, r.x1) && s.y >= Math.min(r.y0, r.y1) && s.y <= Math.max(r.y0, r.y1)) out.push(e.id); }
+    return out;
+  }
+  private bindInput() {
+    const el = this.renderer.domElement;
+    el.style.touchAction = 'none';
+    const local = (ev: PointerEvent) => { const r = el.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; };
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    el.addEventListener('pointerdown', (ev) => {
+      el.setPointerCapture(ev.pointerId);
+      const p = local(ev);
+      this.cam.updateMatrixWorld();
+      if (ev.button === 0) {
+        const hd = this.selIds.length && this.tl ? this.gizmo.pick(this.ndc(ev), this.cam) : null;
+        if (hd && this.tl) {
+          const base = entityStates(this.tl, this.t, this.selIds);
+          if (base.length && this.gizmo.begin(hd, this.ndc(ev), this.cam, base.length)) { this.gBase = base; this.gLast = null; return; }
+        }
+        this.press = { x: p.x, y: p.y, shift: ev.shiftKey, rect: false };
+      } else if (ev.button === 2 || ev.button === 1) {
+        ev.preventDefault();
+        if (this.viewMode !== 'edit') { this.onNeedEdit?.(); this.setViewMode('edit'); }
+        this.camDrag = { x: p.x, y: p.y, pan: ev.button === 1 || ev.shiftKey };
+      }
+    });
+    el.addEventListener('pointermove', (ev) => {
+      const p = local(ev);
+      if (this.gBase) {
+        const g = this.gizmo.move(this.ndc(ev), this.cam);
+        if (g) {
+          this.gLast = g;
+          this.preview.clear();
+          for (const s of transformStates(this.gBase, g)) this.preview.set(s.id, { pos: s.pos, rot: s.rot, aim: s.aim });
+          this.gizmo.follow(g.kind === 'move' ? g.delta : [0, 0, 0]);
+        }
+        return;
+      }
+      if (this.press) {
+        if (!this.press.rect && Math.hypot(p.x - this.press.x, p.y - this.press.y) > 5) this.press.rect = true;
+        if (this.press.rect) this.onRect?.({ x0: this.press.x, y0: this.press.y, x1: p.x, y1: p.y }, null, this.press.shift);
+        return;
+      }
+      if (this.camDrag) {
+        const dx = p.x - this.camDrag.x, dy = p.y - this.camDrag.y; this.camDrag.x = p.x; this.camDrag.y = p.y;
+        const o = this.orbit;
+        if (this.camDrag.pan) {
+          const k = (2 * o.dist * Math.tan((o.fov * Math.PI) / 360)) / this.h;
+          const right = new THREE.Vector3().setFromMatrixColumn(this.editCam.matrixWorld, 0), up = new THREE.Vector3().setFromMatrixColumn(this.editCam.matrixWorld, 1);
+          const d = right.multiplyScalar(-dx * k).addScaledVector(up, dy * k);
+          o.target = [o.target[0] + d.x, o.target[1] + d.y, o.target[2] + d.z];
+        } else { o.yaw -= dx * 0.006; o.pitch = Math.max(-1.5, Math.min(1.5, o.pitch + dy * 0.006)); }
+        this.onEditCam?.(this.getEditState());
+        return;
+      }
+      const n = this.ndc(ev);
+      this.gizmo.setHover(this.selIds.length ? n : null, this.cam);
+      el.style.cursor = this.selIds.length && this.gizmo.pick(n, this.cam) ? 'grab' : '';
+    });
+    el.addEventListener('pointerup', (ev) => {
+      if (el.hasPointerCapture(ev.pointerId)) el.releasePointerCapture(ev.pointerId);
+      if (this.gBase) {
+        const g = this.gLast; this.gizmo.end(); this.gBase = null; this.gLast = null;
+        if (g && this.onGesture) { if (!this.onGesture(g)) this.preview.clear(); } else this.preview.clear();
+        return;
+      }
+      if (this.press) {
+        const pr = this.press; this.press = null; const p = local(ev);
+        if (pr.rect) this.onRect?.(null, this.rectIds({ x0: pr.x, y0: pr.y, x1: p.x, y1: p.y }), pr.shift);
+        else this.onPick?.(this.pickAt(this.ndc(ev)), pr.shift);
+      }
+      this.camDrag = null;
+    });
+    el.addEventListener('pointercancel', () => { this.gizmo.cancel(); this.gBase = null; this.preview.clear(); this.press = null; this.camDrag = null; this.onRect?.(null, null, false); });
+    el.addEventListener('wheel', (ev) => {
+      ev.preventDefault();
+      if (this.viewMode !== 'edit') { this.onNeedEdit?.(); this.setViewMode('edit'); }
+      this.orbit.dist = Math.max(0.8, Math.min(300, this.orbit.dist * Math.exp(ev.deltaY * 0.0012)));
+      this.onEditCam?.(this.getEditState());
+    }, { passive: false });
+  }
+
   /** Image PNG du rendu courant (diagnostic). */
   snapshot(): string { this.frame(); return this.renderer.domElement.toDataURL('image/png'); }
 
@@ -675,7 +911,7 @@ export class Stage {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
-    this.envRT?.dispose(); this.pmrem.dispose(); this.composer.dispose();
+    this.envRT?.dispose(); this.pmrem.dispose(); this.composer.dispose(); this.gizmo.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

@@ -9,9 +9,14 @@ import { linkId, sccs } from './validate';
 import { newNode } from './nano';
 import { DEFAULT_OPTIONS } from './stage';
 import { setCustomMaterials } from './materials';
-import type { DisplayMode, StageOptions } from './stage';
+import type { DisplayMode, StageOptions, EditCamState, ViewMode } from './stage';
+import type { GizmoMode, GizmoSpace } from './gizmo';
+import { activeCameraNodes, entitiesOfNode, nodeCounts, writeCamera, writeGesture } from './edit';
+import type { Gesture } from './edit';
 
 const KEY = 'sceneflow.v1';
+/** Vue d'édition : clé séparée, jamais dans le scénario (DSL). */
+const VIEW_KEY = 'sceneflow.view.v1';
 export type Tab = 'inspect' | 'dsl' | 'intent' | 'problems';
 export type NodeState = 'wait' | 'run' | 'done';
 
@@ -43,6 +48,18 @@ class App {
   canRedo = $state(false);
   fit = $state(0);          // demande de recadrage du graphe
 
+  // ─── Manipulation 3D ─────────────────────────────────────────
+  selEnts = $state<string[]>([]);               // entités sélectionnées dans la vue 3D (id ou id#i)
+  gizmoMode = $state<GizmoMode>('move');
+  gizmoSpace = $state<GizmoSpace>('world');
+  snapOn = $state(false);                        // aimantation grille + angle
+  snapGrid = $state(0.25);
+  snapAngle = $state(15);
+  viewMode = $state<ViewMode>('plan');           // caméra rendue : plan (scénario) ou édition (libre)
+  viewNotice = $state<string[]>([]);             // avertissements à afficher dans la vue
+  focusReq = $state(0);                          // demande de recentrage (touche F)
+  camNode = $state<string>('');                  // nœud caméra visé par « Caler le plan »
+
   private undoStack: string[] = [];
   private redoStack: string[] = [];
   private lastKey = ''; private lastAt = 0;
@@ -54,6 +71,9 @@ class App {
   errorCount = $derived(this.problems.filter((p) => p.level === 'error').length);
   warnCount = $derived(this.problems.filter((p) => p.level === 'warn').length);
   duration = $derived(this.tl?.duration ?? 0);
+  /** Nombre d'entités sélectionnées par nœud créateur (surbrillance pointillée dans le graphe). */
+  entCounts = $derived<Record<string, number>>(nodeCounts(this.tl, this.selEnts));
+  cameraNodes = $derived(this.tl ? activeCameraNodes(this.graph, this.tl, this.t) : []);
 
   /** État d'exécution de chaque nœud à l'instant t (vue « exécution »). */
   status = $derived.by<Record<string, { state: NodeState; n: number; loopI?: number }>>(() => {
@@ -139,6 +159,7 @@ class App {
     this.compileInfo = { ms: r.timeline.ms, mode: r.mode };
     this.compiling = false;
     if (this.t > r.timeline.duration) this.t = r.timeline.duration;
+    if (this.selEnts.some((id) => !r.timeline.entities[id])) this.selEnts = this.selEnts.filter((id) => r.timeline.entities[id]);
   }
 
   // ─── Mutations ───────────────────────────────────────────────
@@ -242,9 +263,50 @@ class App {
   moveNode(id: string, x: number, y: number) {
     this.mutate(() => { (this.graph.layout ??= {})[id] = [Math.round(x), Math.round(y)]; }, { key: 'move:' + id, compile: false });
   }
+  /** Sélection depuis le graphe : un nœud Objet/Lampe sélectionne aussi ses entités dans la vue 3D. */
   select(node: string | null, link: string | null = null) {
     this.selNode = node; this.selLink = link;
     if (node || link) this.tab = 'inspect';
+    const n = this.node(node);
+    this.selEnts = n && (n.type === 'object' || n.type === 'light') ? entitiesOfNode(this.tl, n.id) : [];
+  }
+  /** Sélection depuis la vue 3D : le nœud créateur unique devient le nœud courant (sans changer d'onglet). */
+  setEntSelection(ids: string[]) {
+    this.selEnts = ids;
+    const nodes = Object.keys(nodeCounts(this.tl, ids));
+    if (nodes.length === 1) { this.selNode = nodes[0]; this.selLink = null; } else if (!nodes.length && !ids.length) { /* garde le nœud courant */ }
+    else if (nodes.length > 1) { this.selNode = null; this.selLink = null; }
+  }
+  clearEntSelection() { this.selEnts = []; }
+
+  // ─── Gestes 3D → graphe ──────────────────────────────────────
+  /** Écrit un geste dans les nœuds créateurs : une entrée d'historique par geste. Renvoie false si rien n'a été écrit. */
+  applyGesture(g: Gesture): boolean {
+    const tl = this.tl; if (!tl || !this.selEnts.length) return false;
+    const dry = structuredClone($state.snapshot(this.graph)) as Graph;
+    const probe = writeGesture(dry, tl, this.t, this.selEnts, g);
+    this.viewNotice = probe.warnings;
+    if (probe.warnings.length) setTimeout(() => { if (this.viewNotice === probe.warnings) this.viewNotice = []; }, 14000);
+    if (!probe.nodes.length) return false;
+    this.mutate(() => { writeGesture(this.graph, tl, this.t, this.selEnts, g); });
+    this.say(`${probe.nodes.length > 1 ? probe.nodes.length + ' nœuds modifiés' : 'Nœud « ' + probe.nodes[0] + ' » modifié'} (annulable : Ctrl+Z).`);
+    return true;
+  }
+  /** Caméra du plan : écrit pos / regard / focale du nœud caméra choisi d'après la vue d'édition. */
+  snapPlan(nodeId: string, pose: { pos: number[]; look: number[]; fov: number }) {
+    const n = this.node(nodeId);
+    if (!n || n.type !== 'camera') { this.say('Aucun nœud caméra à caler.'); return false; }
+    this.mutate(() => { writeCamera(this.graph.nodes.find((x) => x.id === nodeId)!, pose.pos, pose.look, pose.fov); });
+    this.say(`Plan « ${n.name ?? n.id} » calé sur la vue d'édition (annulable).`);
+    return true;
+  }
+  loadEditView(): EditCamState | null {
+    try { const r = localStorage.getItem(VIEW_KEY); return r ? (JSON.parse(r) as EditCamState) : null; } catch { return null; }
+  }
+  private vt: ReturnType<typeof setTimeout> | undefined;
+  saveEditView(st: EditCamState) {
+    clearTimeout(this.vt);
+    this.vt = setTimeout(() => { try { localStorage.setItem(VIEW_KEY, JSON.stringify(st)); } catch { /* stockage indisponible */ } }, 400);
   }
 
   say(msg: string) { this.toast = msg; setTimeout(() => { if (this.toast === msg) this.toast = ''; }, 3200); }

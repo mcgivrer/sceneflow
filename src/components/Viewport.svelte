@@ -2,22 +2,45 @@
   import { onMount } from 'svelte';
   import { app } from '../lib/app.svelte';
   import { Stage, MODES } from '../lib/stage';
+  import { mergeSelection, nextSelection } from '../lib/edit';
 
   let host: HTMLDivElement;
   let stage: Stage | null = null;
   let failed = $state('');
   let showOpts = $state(false);
   let big = $state(false);
+  let rect = $state<{ x: number; y: number; w: number; h: number } | null>(null);
   let { onbig }: { onbig?: (v: boolean) => void } = $props();
 
   onMount(() => {
-    try { stage = new Stage(host); if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) (window as unknown as { __stage: Stage }).__stage = stage; }
+    try { stage = new Stage(host);
+      stage.setEditState(app.loadEditView());
+      stage.onPick = (id, shift) => app.setEntSelection(nextSelection(app.selEnts, id, shift));
+      stage.onRect = (r, ids, shift) => {
+        rect = r ? { x: Math.min(r.x0, r.x1), y: Math.min(r.y0, r.y1), w: Math.abs(r.x1 - r.x0), h: Math.abs(r.y1 - r.y0) } : null;
+        if (ids) app.setEntSelection(mergeSelection(app.selEnts, ids, shift));
+      };
+      stage.onGesture = (g) => app.applyGesture(g);
+      stage.onNeedEdit = () => { app.viewMode = 'edit'; };
+      stage.onEditCam = (st) => app.saveEditView(st); if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) (window as unknown as { __stage: Stage }).__stage = stage; }
     catch (e) { failed = (e as Error).message || 'WebGL indisponible'; }
     return () => stage?.dispose();
   });
   $effect(() => { const tl = app.tl; if (stage && tl) stage.setTimeline(tl); });
   $effect(() => { stage?.setTime(app.t); });
   $effect(() => { stage?.setMode(app.mode); });
+  $effect(() => { stage?.setSelection($state.snapshot(app.selEnts)); });
+  $effect(() => { stage?.setGizmo(app.gizmoMode, app.gizmoSpace, { grid: app.snapOn ? app.snapGrid : 0, angle: app.snapOn ? app.snapAngle : 0 }); });
+  $effect(() => { stage?.setViewMode(app.viewMode); });
+  $effect(() => { if (app.focusReq && stage) { app.viewMode = 'edit'; stage.setViewMode('edit'); if (!stage.focus($state.snapshot(app.selEnts))) app.say('Rien à cadrer : sélectionne un objet ou une lampe.'); } });
+  // caméra du plan visée par « Caler » : par défaut le nœud caméra actif à l'instant t
+  $effect(() => { const l = app.cameraNodes; if (!l.includes(app.camNode)) app.camNode = l[0] ?? ''; });
+
+  function snapPlan() {
+    if (!stage) return;
+    app.snapPlan(app.camNode, stage.editPose());
+    app.viewMode = 'plan';
+  }
   $effect(() => { const o = $state.snapshot(app.opts); stage?.setOptions(o); });
   $effect(() => { void big; setTimeout(() => stage?.resize(), 30); });
 
@@ -54,6 +77,40 @@
       <p class="dim">Trait/Face ignorent ces options ; Ombre force les ombres ; Matériau et Rendu les respectent (bloom : Rendu seulement).</p>
     </div>
   {/if}
+  {#if rect}<div class="rect" style="left:{rect.x}px;top:{rect.y}px;width:{rect.w}px;height:{rect.h}px"></div>{/if}
+  <div class="tools" role="toolbar" aria-label="Outils de manipulation 3D">
+    <div class="seg" role="group" aria-label="Outil">
+      <button class="big" class:on={app.gizmoMode === 'select'} onclick={() => (app.gizmoMode = 'select')} title="Sélection seule (Q)" aria-pressed={app.gizmoMode === 'select'}>Sélection</button>
+      <button class="big" class:on={app.gizmoMode === 'move'} onclick={() => (app.gizmoMode = 'move')} title="Déplacer (W)" aria-pressed={app.gizmoMode === 'move'}>Déplacer</button>
+      <button class="big" class:on={app.gizmoMode === 'rotate'} onclick={() => (app.gizmoMode = 'rotate')} title="Tourner (E)" aria-pressed={app.gizmoMode === 'rotate'}>Tourner</button>
+    </div>
+    <button class="big" onclick={() => (app.gizmoSpace = app.gizmoSpace === 'world' ? 'local' : 'world')} title="Repère du gizmo : monde ou local (premier objet sélectionné)">Repère : {app.gizmoSpace === 'world' ? 'monde' : 'local'}</button>
+    <button class="big" class:on={app.snapOn} onclick={() => (app.snapOn = !app.snapOn)} aria-pressed={app.snapOn} title="Aimantation : grille {app.snapGrid} m, angle {app.snapAngle}°">Aimant. {app.snapOn ? 'on' : 'off'}</button>
+    {#if app.selEnts.length}<span class="chip sel" title="Entités sélectionnées (Échap pour désélectionner)">{app.selEnts.length} sél.</span>{/if}
+  </div>
+  <div class="vbar" role="group" aria-label="Caméra">
+    <span class="view" class:edit={app.viewMode === 'edit'} data-view={app.viewMode} title="Vue affichée : la caméra du scénario (plan) ou la caméra libre d'édition">
+      {app.viewMode === 'edit' ? 'VUE D\'ÉDITION · libre, hors scénario' : 'VUE DU PLAN · caméra du scénario'}
+    </span>
+    {#if app.viewMode === 'edit'}
+      <button class="big" onclick={() => (app.viewMode = 'plan')} title="Revenir à la caméra du scénario">Revenir à la vue du plan</button>
+      {#if app.cameraNodes.length > 1}
+        <select class="camsel" bind:value={app.camNode} aria-label="Nœud caméra à caler" title="Nœud caméra à caler">
+          {#each app.cameraNodes as id}<option value={id}>{app.node(id)?.name ?? id}</option>{/each}
+        </select>
+      {/if}
+      <button class="big primary" disabled={!app.camNode} onclick={snapPlan} title="Écrit position, point visé et focale du nœud caméra « {app.node(app.camNode)?.name ?? app.camNode} » d'après cette vue">Caler le plan sur cette vue</button>
+    {:else}
+      <button class="big" onclick={() => (app.viewMode = 'edit')} title="Caméra libre : clic droit = orbite, molette = zoom, Maj+clic droit = panoramique">Vue d'édition</button>
+    {/if}
+  </div>
+  {#if app.viewNotice.length}
+    <div class="notice" role="status">
+      <b>⚠ Position pilotée par la timeline</b>
+      {#each app.viewNotice as w}<p>{w}</p>{/each}
+      <button onclick={() => (app.viewNotice = [])}>OK</button>
+    </div>
+  {/if}
   <div class="tc">t = {app.t.toFixed(2)} s · seed {app.graph.seed}</div>
 </section>
 
@@ -70,4 +127,17 @@
   .opts p { margin: 0; font-size: 11px; }
   .tc { position: absolute; left: 10px; bottom: 8px; font-size: 11px; color: var(--accent); background: rgba(5, 8, 12, .6); padding: 1px 6px; }
   .fail { position: absolute; inset: 0; display: grid; place-items: center; color: var(--err); padding: 20px; text-align: center; }
+.tools { position: absolute; top: 52px; left: 8px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; pointer-events: none; }
+  .tools > * { pointer-events: auto; background: rgba(8, 13, 19, .82); }
+  .tools .seg { background: none; } .tools .seg button.on { background: rgba(94, 230, 208, .18); }
+  .chip.sel { color: #7dfcff; border-color: #7dfcff; padding: 4px 9px; }
+  .vbar { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; max-width: calc(100% - 150px); }
+  .vbar button { background: rgba(8, 13, 19, .85); } .vbar button.primary { background: rgba(94, 230, 208, .22); }
+  .view { font-size: 11px; letter-spacing: .08em; padding: 5px 10px; border: 1px solid var(--accent); color: var(--accent); background: rgba(5, 8, 12, .8); }
+  .view.edit { border-color: var(--warn); color: var(--warn); }
+  .camsel { width: auto; min-width: 140px; background: rgba(8, 13, 19, .9); }
+  .rect { position: absolute; border: 1px dashed #7dfcff; background: rgba(125, 252, 255, .08); pointer-events: none; z-index: 2; }
+  .notice { position: absolute; left: 50%; top: 100px; transform: translateX(-50%); width: min(520px, 90%); background: rgba(24, 18, 6, .94); border: 1px solid var(--warn); padding: 10px 14px; z-index: 4; display: grid; gap: 4px; }
+  .notice p { margin: 0; color: var(--text); } .notice b { color: var(--warn); } .notice button { justify-self: end; min-height: 36px; }
+  :global(.cv[data-view='edit']) { outline: 2px solid color-mix(in srgb, var(--warn) 70%, transparent); outline-offset: -2px; }
 </style>

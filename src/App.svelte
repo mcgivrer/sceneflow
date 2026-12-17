@@ -31,6 +31,9 @@
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); e.shiftKey ? app.redo() : app.undo(); }
     else if (mod && e.key.toLowerCase() === 'y' && !typing) { e.preventDefault(); app.redo(); }
+    else if (!typing && !mod && !e.altKey && ['w', 'e', 'q'].includes(e.key.toLowerCase())) { app.gizmoMode = ({ w: 'move', e: 'rotate', q: 'select' } as const)[e.key.toLowerCase() as 'w' | 'e' | 'q']; }
+    else if (!typing && !mod && e.key.toLowerCase() === 'f') { app.focusReq++; }
+    else if (!typing && e.key === 'Escape') { app.selEnts = []; app.viewNotice = []; }
     else if (e.key === ' ' && !typing && tg.tagName !== 'BUTTON') { e.preventDefault(); app.togglePlay(); }
   }
   const tabs = [['inspect', 'Inspecteur'], ['dsl', 'DSL'], ['intent', 'Intention'], ['problems', 'Problèmes']] as const;

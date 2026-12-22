@@ -57,6 +57,7 @@ Gemini Nano nécessite un Chrome récent (API Prompt, desktop), environ 22 Go d'
 | `src/lib/types.ts` | Graphe, timeline, problèmes |
 | `src/lib/catalog.ts` | Catalogue des types de nœuds et paramètres |
 | `src/lib/compile.ts` | Simulation du graphe vers la timeline |
+| `src/lib/groups.ts` | Groupes et arbre de scène : transformations emboîtées, rangement, lignes de l'arbre |
 | `src/lib/dsl.ts` | YAML ↔ graphe, schémas JSON pour Nano |
 | `src/lib/nano.ts` | Intention, retouches, mode démo |
 | `src/lib/stage.ts` | Rendu three.js piloté par la timeline |
@@ -99,6 +100,34 @@ Le ciel et la météo reprennent les modèles de la démo `inc-demo` du jeu **ST
 - **Ajouts SceneFlow (absents de STT)** : la **lune** et ses phases (période synodique de 29,53 jours selon la saison), `hour` continu, `intensity`, `blizzard`.
 - Limites : l'heure `hour` interpole des valeurs dérivées entre nœuds, ce n'est pas une piste continue ; les mesures de coût ne sont qu'indicatives (SwiftShader).
 
+## Arbre de scène et groupes (lot 13)
+
+La vue **Scène** montre le contenu de la scène en arborescence : environnement, caméras, **groupes**, puis objets et lampes. Elle est **dérivée du graphe** : rien n'est dupliqué, le graphe reste la seule source et l'arbre ne fait que ranger. Par défaut elle est empilée au-dessus de la palette ; comme toute vue, elle s'ancre ailleurs ou se détache.
+
+- **Sélection commune** aux trois vues : une ligne sélectionne le nœud dans le graphe et ses entités dans la vue 3D, et inversement. Ctrl et Maj + clic pour en prendre plusieurs. Dans la vue 3D, un **double-clic** sur un objet sélectionne son groupe.
+- **Grouper** (`Ctrl+G`), **dissocier** (`Ctrl+Maj+G`), glisser-déposer dans un groupe ou à la racine, menu contextuel « Ranger dans ▸ » (clic droit, `Maj+F10`, appui long au doigt). **Rien ne bouge à l'écran** : positions, rotations, échelles et nœuds Animer sont convertis dans le nouveau repère, expressions comprises (`= -2 + i*2` devient `= (-2 + i*2)*0.5 + 3`). Ce qui ne peut pas l'être (script, paramètre entièrement en expression) est signalé.
+- **Un seul groupe par nœud**, groupes **imbriqués** sans limite. Seuls les objets et les lampes se rangent ; une caméra ou l'environnement reste à la racine.
+- **Œil** (`H`) : ni rendu, ni éclairage. **Cadenas** (`L`) : ni clic, ni gizmo dans la vue 3D. Les deux s'héritent et valent aussi pour un nœud seul ; ils sont enregistrés dans le scénario.
+- Une ligne estompée n'existe pas encore à l'instant affiché (l'infobulle dit quand elle apparaît) ; `×6` compte les instances d'une boucle ; le filtre ignore les accents et garde les groupes parents.
+- Clavier : flèches (gauche et droite replient et déplient), Début, Fin, Entrée, `F2` renommer, Suppr, `Alt+↑/↓` ordre des groupes.
+
+**Propriétés d'un groupe** (inspecteur) : position, rotation, échelle uniforme et **pivot** (le gizmo s'y place ; « Centrer le pivot » le met au milieu du contenu, au niveau du sol) ; matériau, couleur et éclat communs ; intensité des lampes (multiplicateur) ; ombres projetées ou non. Pour une propriété commune, le groupe le plus proche l'emporte ; le nœud garde sa propre valeur, rendue dès qu'on la retire du groupe.
+
+**Dans le scénario**, un groupe est une cible comme une autre : `Animer` ou `Script` avec `target: rue` déplace, tourne ou met à l'échelle l'ensemble, `intensity` fait varier ses lampes, `color` teinte ses objets, et une caméra peut le viser.
+
+```yaml
+nodes:
+  sign: { type: object, shape: sign, pos: [3.6, 0, -3], group: enseigne }
+  neon: { type: light, pos: [3.4, 2.6, -2.2], group: enseigne }
+groups:
+  enseigne: { name: Enseigne et sa lumière, pivot: [3.6, 0, -3], parent: facade }
+  facade: { rot: [0, 15, 0], material: metal, intensity: 0.8, locked: true }
+```
+
+**Code** : `src/lib/groups.ts` (pur, testé dans `tests/groups.test.ts`) porte les similitudes emboîtées $T_g = T_{parent} \circ (p + pivot,\; q,\; s) \circ (-pivot)$, les opérations et les lignes de l'arbre ; `scenemenu.ts` le menu ; `SceneTree.svelte` et `GroupInspector.svelte` l'interface. Le compilateur ajoute une entité `group` par groupe (pistes `pos`, `rot`, `scale`, `pivot`, `intensity`) ; `stage.ts` calcule une transformation par groupe et par image, puis l'applique aux entités.
+
+**Limites** : les valeurs d'un groupe sont des nombres, pas des expressions ; l'échelle est uniforme ; une caméra ne suit pas un groupe (elle peut seulement le viser) ; Gemini Nano et le mode démo ne créent pas de groupes.
+
 ## Menu contextuel du graphe
 
 - **Fond du graphe** (clic droit) : *Créer ▸* (sous-menus Flux, Scène, Action, comme la Palette, plus « Fixes » où Start et End sont grisés tant qu'ils existent), *Coller ici* (au point cliqué), *Tout sélectionner*.
@@ -128,7 +157,7 @@ Dans la vue 3D, on manipule directement la scène ; chaque geste est écrit dans
 
 ## Disposition libre (lot 11)
 
-Chaque vue peut être déplacée, détachée ou rattachée : **Palette, Graphe, Vue 3D, Timeline** et, indépendamment, **Inspecteur, Matériaux, DSL, Problèmes**. L'en-tête de l'application reste fixe. La disposition par défaut reproduit l'ancienne grille.
+Chaque vue peut être déplacée, détachée ou rattachée : **Scène, Palette, Graphe, Vue 3D, Timeline** et, indépendamment, **Inspecteur, Matériaux, DSL, Problèmes**. L'en-tête de l'application reste fixe. La disposition par défaut reproduit l'ancienne grille, avec l'arbre de scène au-dessus de la palette (une disposition enregistrée avant lui le reçoit au même endroit, sans autre changement).
 
 **Modèle** (`src/lib/dock.ts`, pur, sans DOM, testé dans `tests/ancrage.test.ts`) : un *arbre de découpes* (découpe horizontale = côte à côte, verticale = empilée, tailles relatives) dont les feuilles sont des **zones**. Une zone contient une vue (sans en-tête) ou plusieurs vues empilées en accordéon (ouverte/fermée, hauteur, compteurs, ▲ ▼). À l'arbre s'ajoute la liste des **panneaux flottants**. Invariants garantis à chaque opération : chaque vue exactement une fois (zone ou panneau), jamais de zone vide, jamais de découpe à un seul enfant ni de découpes imbriquées de même sens, tailles normalisées.
 
@@ -198,7 +227,7 @@ Tous les boutons d'action de l'éditeur sont des **icônes** (SVG en ligne, aucu
 - **Menus contextuels et menus de vue** : le texte des entrées est conservé, l'icône est ajoutée devant (`MenuItem.icon`, testé : chaque icône citée existe). Entrées de « Créer » : icône du type de nœud.
 - **Restent en texte** (pas de pictogramme clair, ou le texte *est* la donnée) : les entrées de la palette (libellé + icône du type), les titres de section de l'accordéon (icône de la vue + texte + chevron déplier/replier), les lignes de la timeline (icône du type + identifiant), les onglets YAML / JSON / Schémas et ceux des schémas, les familles et vignettes de matériaux, les exemples de prompts, les entrées de l'historique, la liste des problèmes, la liste déroulante de caméra de la vue 3D, et les bascules de la vue étroite (icône + nom de la vue). Les trois boutons de zoom intégrés à Svelte Flow gardent leurs icônes et leur bulle natives (noms accessibles passés en français) : le jeu n'a pas d'icône de zoom.
 
-**Raccourcis clavier** (affichés dans les infobulles et les menus) : `Q` sélection, `W` déplacer, `E` tourner, `F` cadrer, `Espace` lecture/pause, `Ctrl+Z` / `Ctrl+Y` annuler / rétablir, `Ctrl+C` / `X` / `V` / `D` / `A` copier, couper, coller, dupliquer, tout sélectionner dans le graphe, `Suppr` supprimer, `Entrée` générer, `Échap` interrompre la génération ou fermer, `Alt+↑` / `Alt+↓` monter ou descendre une section, `Maj+F10` ou touche Menu : menu contextuel.
+**Raccourcis clavier** (affichés dans les infobulles et les menus) : `Q` sélection, `W` déplacer, `E` tourner, `F` cadrer, `H` masquer, `L` verrouiller, `Ctrl+G` / `Ctrl+Maj+G` grouper / dissocier, `Espace` lecture/pause, `Ctrl+Z` / `Ctrl+Y` annuler / rétablir, `Ctrl+C` / `X` / `V` / `D` / `A` copier, couper, coller, dupliquer, tout sélectionner dans le graphe, `Suppr` supprimer, `Entrée` générer, `Échap` interrompre la génération ou fermer, `Alt+↑` / `Alt+↓` monter ou descendre une section, `Maj+F10` ou touche Menu : menu contextuel.
 
 ## Vérification de bout en bout (navigateur headless)
 

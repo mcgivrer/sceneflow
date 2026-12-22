@@ -5,6 +5,7 @@ import { validate, linkId } from './validate';
 import { DEFAULT_LOOK, isLook } from './looks';
 import { evalExpr, isExpr, exprBody, makeMath } from './expr';
 import type { Scope } from './expr';
+import { chain, effective, groupList, groupOf, parentOf } from './groups';
 import { timeLook, WIND_MS, WIND_LEVELS, WEATHER_WIND } from './skysim';
 import {
   CAM_DEFAULT, ENV_DEFAULT, SEASON_PRESETS, TIME_PRESETS, WEATHER_PRESETS, pickWeather, addV, ease as easeFn, evalTrack,
@@ -136,6 +137,16 @@ export function compile(g: Graph, seed: number = g.seed, opt: CompileOptions = {
   for (const [k, v] of Object.entries(ENV_DEFAULT)) trk('env.' + k).set(0, v);
   for (const [k, v] of Object.entries(CAM_DEFAULT)) trk('cam.' + k).set(0, v);
   trk('cam.target').set(0, '');
+  // groupes : des entités comme les autres (cibles d'Animer et de Script), présentes dès t = 0
+  for (const d of groupList(g)) {
+    const e: EntityDef = { id: d.id, kind: 'group', nodeId: '', createdAt: 0, fixed: {} }; const up = parentOf(g, d.id); if (up) e.group = up;
+    if (chain(g, d.id).some((k) => g.groups![k].locked)) e.fixed.locked = true;
+    addEntity(e);
+    trk(d.id + '.pos').set(0, d.pos ?? [0, 0, 0]); trk(d.id + '.rot').set(0, d.rot ?? [0, 0, 0]); trk(d.id + '.scale').set(0, d.scale ?? 1);
+    trk(d.id + '.pivot').set(0, d.pivot ?? [0, 0, 0]); trk(d.id + '.intensity').set(0, d.intensity ?? 1);
+  }
+  /** Objets (déjà créés) du groupe et de ses sous-groupes. */
+  const objectsIn = (gid: string) => Object.values(tl.entities).filter((e) => { if (e.kind !== 'object') return false; for (let k = e.group, n = 0; k && n < 64; k = tl.entities[k]?.group, n++) if (k === gid) return true; return false; }).map((e) => e.id);
 
   const valueAt = (key: string, t: number) => T.get(key)?.at(t);
   const counters = new Map<string, number>();
@@ -222,6 +233,12 @@ export function compile(g: Graph, seed: number = g.seed, opt: CompileOptions = {
     };
     const color = (v: ParamValue | undefined, def: string): number[] => hexToRgb(str(v, def));
     const P = node.params ?? {};
+    /** Appartenance et drapeaux d'une entité créée par ce nœud (propres ou hérités d'un groupe). */
+    const placed = (e: EntityDef, eff: ReturnType<typeof effective>): EntityDef => {
+      const gid = groupOf(g, node); if (gid) e.group = gid;
+      if (eff.hidden) e.fixed.hidden = true; if (eff.locked) e.fixed.locked = true; if (!eff.shadows) e.fixed.noShadow = true;
+      return e;
+    };
     let dur = node.duration === undefined ? (spec.duration ?? 0) : num(node.duration, spec.duration ?? 0);
     dur = Math.max(0, dur);
     const e = node.ease;
@@ -283,11 +300,13 @@ export function compile(g: Graph, seed: number = g.seed, opt: CompileOptions = {
       }
       case 'object': {
         const id = instId;
-        addEntity({ id, kind: 'object', nodeId: node.id, createdAt: t0, fixed: { shape: str(P.shape, 'box'), material: str(P.material, 'matte') } });
+        const eff = effective(g, node), fx: EntityDef['fixed'] = { shape: str(P.shape, 'box'), material: eff.material ?? str(P.material, 'matte') };
+        if (eff.emissive !== undefined) fx.emissive = eff.emissive;
+        addEntity(placed({ id, kind: 'object', nodeId: node.id, createdAt: t0, fixed: fx }, eff));
         const sc = num(P.scale, 1) * dose;
         trk(id + '.pos').set(t0, vec(P.pos, [0, 0, 0])!);
         trk(id + '.rot').set(t0, vec(P.rot, [0, 0, 0])!);
-        trk(id + '.color').set(t0, color(P.color, '#8a95a5'));
+        trk(id + '.color').set(t0, color(eff.color ?? P.color, '#8a95a5'));
         const ts = trk(id + '.scale');
         if (dur > 0 && !ts.base) { ts.set(t0, 0); ts.move(t0, t1, sc, 1, e); } else ts.set(t0, sc);
         doneExec();
@@ -295,7 +314,7 @@ export function compile(g: Graph, seed: number = g.seed, opt: CompileOptions = {
       }
       case 'light': {
         const id = instId;
-        addEntity({ id, kind: 'light', nodeId: node.id, createdAt: t0, fixed: { kind: str(P.kind, 'point') } });
+        addEntity(placed({ id, kind: 'light', nodeId: node.id, createdAt: t0, fixed: { kind: str(P.kind, 'point') } }, effective(g, node)));
         trk(id + '.pos').set(t0, vec(P.pos, [0, 3, 0])!);
         trk(id + '.aim').set(t0, vec(P.aim, [0, 0, 0])!);
         trk(id + '.color').set(t0, color(P.color, '#ffc27a'));
@@ -347,8 +366,9 @@ export function compile(g: Graph, seed: number = g.seed, opt: CompileOptions = {
         const rel = P.relative === true || P.relative === 'true';
         for (const id of targets) {
           const mv = vec(P.move, null);
-          const prop = (name: string, to: KeyValue, relative = false) => {
-            const tr = trk(`${id}.${name}`);
+          const isGroup = tl.entities[id]?.kind === 'group';
+          const prop = (name: string, to: KeyValue, relative = false, eid = id) => {
+            const tr = trk(`${eid}.${name}`);
             if (relative) { const cur = tr.at(t0); if (cur !== undefined) to = addV(cur, to); }
             tr.move(t0, t1, to, dose, e);
           };
@@ -356,7 +376,7 @@ export function compile(g: Graph, seed: number = g.seed, opt: CompileOptions = {
           const ro = vec(P.rotate, null);
           if (ro) prop('rot', ro, rel);
           if (P.scale !== null && P.scale !== undefined && P.scale !== '') prop('scale', num(P.scale, 1));
-          if (P.color !== null && P.color !== undefined && P.color !== '') prop('color', color(P.color, '#ffffff'));
+          if (P.color !== null && P.color !== undefined && P.color !== '') for (const eid of isGroup ? objectsIn(id) : [id]) prop('color', color(P.color, '#ffffff'), false, eid);   // groupe : la couleur de chacun de ses objets
           if (P.intensity !== null && P.intensity !== undefined && P.intensity !== '') prop('intensity', num(P.intensity, 1));
         }
         doneExec();

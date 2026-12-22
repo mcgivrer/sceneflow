@@ -1,5 +1,5 @@
 // État global de l'application (runes Svelte 5).
-import type { Graph, LinkDef, NodeDef, NodeKind, Problem, Timeline } from './types';
+import type { Graph, GroupDef, LinkDef, NodeDef, NodeKind, Problem, Timeline } from './types';
 import { KINDS } from './catalog';
 import { exampleGraph } from './example';
 import { compileAsync } from './compileClient';
@@ -18,10 +18,14 @@ import { layout } from './layout.svelte';
 import { copyNodes, pasteNodes } from './nodemenu';
 import type { NodeClip } from './nodemenu';
 import { copyText } from './clipboard';
+import { apply, canGroup, centerOf, childNodes, chain, commonParent, createGroup, dropGroup, effective, groupOf, groupStates, invert, IDENT, membersOf, moveGroup, placeIn, setPivot, topItems, ungroup, worldPos } from './groups';
+import type { V3 } from './groups';
 
 const KEY = 'sceneflow.v1';
 /** Vue d'édition : clé séparée, jamais dans le scénario (DSL). */
 const VIEW_KEY = 'sceneflow.view.v1';
+/** Groupes repliés dans l'arbre de scène : confort d'affichage, jamais dans le scénario. */
+const TREE_KEY = 'sceneflow.tree.v1';
 export type NodeState = 'wait' | 'run' | 'done';
 
 function sccSize(comp: Map<string, number>, id: string) {
@@ -46,6 +50,9 @@ class App {
   clip = $state.raw<NodeClip | null>(null);
   private pasteN = 0;
   selLink = $state<string | null>(null);
+  /** Groupe courant (inspecteur, gizmo au pivot) : aucun nœud ni lien n'est alors sélectionné. */
+  selGroup = $state<string | null>(null);
+  treeClosed = $state<Record<string, boolean>>({});
   runView = $state(true);
   mode = $state<DisplayMode>('render');
   opts = $state<StageOptions>({ ...DEFAULT_OPTIONS });
@@ -132,6 +139,7 @@ class App {
 
   constructor() {
     this.load();
+    try { const r = localStorage.getItem(TREE_KEY); if (r) for (const k of JSON.parse(r) as unknown[]) if (typeof k === 'string') this.treeClosed[k] = true; } catch { /* arbre tout déplié */ }
     setCustomMaterials(this.graph.materials);
     this.scheduleCompile(0);
   }
@@ -179,6 +187,7 @@ class App {
       if (this.selNode && !r.graph.nodes.some((n) => n.id === this.selNode)) this.selNode = null;
       this.selNodes = this.selNodes.filter((i) => r.graph!.nodes.some((n) => n.id === i));
       this.selLink = null;
+      if (this.selGroup && !r.graph.groups?.[this.selGroup]) { this.selEnts = this.selEnts.filter((i) => i !== this.selGroup); this.selGroup = null; }
     }
   }
   /** Modifie le graphe avec historique (les saisies répétées d'une même clé sont regroupées). */
@@ -218,7 +227,7 @@ class App {
   }
 
   replaceGraph(g: Graph) {
-    this.mutate(() => { autoLayout(g); this.graph = g; this.selNode = null; this.selNodes = []; this.selLink = null; this.t = 0; this.fit++; }, { structural: true });
+    this.mutate(() => { autoLayout(g); this.graph = g; this.selNode = null; this.selNodes = []; this.selLink = null; this.selGroup = null; this.t = 0; this.fit++; }, { structural: true });
   }
   /** Remplace le contenu du graphe (édition DSL, retouches) en gardant la sélection si possible. */
   setGraph(g: Graph, key?: string) {
@@ -226,6 +235,7 @@ class App {
       autoLayout(g);
       this.graph = g;
       if (this.selNode && !g.nodes.some((n) => n.id === this.selNode)) this.selNode = null;
+      if (this.selGroup && !g.groups?.[this.selGroup]) this.selGroup = null;
       this.selLink = null;
     }, { structural: true, key });
   }
@@ -245,7 +255,7 @@ class App {
       const lay = this.graph.layout ??= {};
       lay[id] = pos ? [Math.round(pos.x), Math.round(pos.y)] : anchor && lay[anchor.id] ? [lay[anchor.id][0] + 240, lay[anchor.id][1] + 90] : [40, 40];
       if (anchor && KINDS[anchor.type].out && spec.in && !this.graph.links.some((l) => l.from === anchor.id)) this.graph.links.push({ from: anchor.id, to: id });
-      this.selNode = id; this.selNodes = [id]; this.selLink = null;
+      this.selNode = id; this.selNodes = [id]; this.selLink = null; this.selGroup = null;
     }, { structural: true });
     return id;
   }
@@ -275,8 +285,8 @@ class App {
   }
   /** Sélection depuis le graphe : un nœud Objet/Lampe sélectionne aussi ses entités dans la vue 3D. */
   select(node: string | null, link: string | null = null) {
-    this.selNode = node; this.selNodes = node ? [node] : []; this.selLink = link;
-    if (node || link) layout.reveal('inspect');
+    this.selNode = node; this.selNodes = node ? [node] : []; this.selLink = link; this.selGroup = null;
+    if (node || link) this.showInspector();
     const n = this.node(node);
     this.selEnts = n && (n.type === 'object' || n.type === 'light') ? entitiesOfNode(this.tl, n.id) : [];
   }
@@ -285,7 +295,7 @@ class App {
     if (ids.length === 1) { if (this.selNodes.length !== 1 || this.selNodes[0] !== ids[0]) this.select(ids[0]); return; }
     if (ids.length === this.selNodes.length && ids.every((i) => this.selNodes.includes(i))) return;   // rien de changé (évite les boucles avec le graphe visuel)
     if (!ids.length) { this.selNodes = []; this.selNode = null; return; }
-    this.selNodes = ids; this.selNode = null; this.selLink = null; this.selEnts = [];
+    this.selNodes = ids; this.selNode = null; this.selLink = null; this.selGroup = null; this.selEnts = [];
   }
   selectAll() { this.setNodeSelection(this.graph.nodes.map((n) => n.id)); }
 
@@ -331,12 +341,122 @@ class App {
   /** Sélection de nœuds du graphe : la multi-sélection, sinon le nœud courant. */
   get nodeSel(): string[] { return this.selNodes.length ? this.selNodes : this.selNode ? [this.selNode] : []; }
 
-  /** Sélection depuis la vue 3D : le nœud créateur unique devient le nœud courant (sans changer d'onglet). */
+  /** Sélection depuis la vue 3D : le nœud créateur unique devient le nœud courant, ou le groupe s'il est seul (sans changer d'onglet). */
   setEntSelection(ids: string[]) {
     this.selEnts = ids;
-    const nodes = Object.keys(nodeCounts(this.tl, ids));
-    if (nodes.length === 1) { this.selNode = nodes[0]; this.selLink = null; } else if (!nodes.length && !ids.length) { /* garde le nœud courant */ }
-    else if (nodes.length > 1) { this.selNode = null; this.selLink = null; }
+    const nodes = Object.keys(nodeCounts(this.tl, ids)), groups = ids.filter((i) => this.graph.groups?.[i]);
+    this.selGroup = groups.length === 1 && !nodes.length ? groups[0] : null;
+    if (!ids.length) return;                                                     // garde le nœud courant
+    this.selNode = nodes.length === 1 && !groups.length ? nodes[0] : null; this.selNodes = this.selNode ? [this.selNode] : []; this.selLink = null;
+  }
+
+  // ─── Groupes et arbre de scène ───────────────────────────────
+  group(id: string | null | undefined): GroupDef | undefined { return id ? this.graph.groups?.[id] : undefined; }
+  selectGroup(id: string) {
+    if (!this.group(id)) return;
+    this.selNode = null; this.selNodes = []; this.selLink = null; this.selGroup = id; this.selEnts = [id]; this.showInspector();
+  }
+  /** Ouvre l'inspecteur ; en vue étroite (une seule section ouverte), choisir dans l'arbre ne le referme pas. */
+  private showInspector() { if (!(layout.narrow && layout.d.last === 'scene')) layout.reveal('inspect'); }
+  /** Sélection (multiple) depuis l'arbre : nœuds et groupes. Leurs entités sont aussi sélectionnées dans la vue 3D. */
+  setTreeSelection(nodes: string[], groups: string[]) {
+    if (nodes.length === 1 && !groups.length) { this.select(nodes[0]); return; }
+    if (groups.length === 1 && !nodes.length) { this.selectGroup(groups[0]); return; }
+    this.selNode = null; this.selLink = null; this.selGroup = null; this.selNodes = [...nodes];
+    this.selEnts = [...groups, ...nodes.flatMap((n) => entitiesOfNode(this.tl, n))];
+  }
+  /** Ce que visent les commandes de groupe : nœuds du graphe ou de la vue 3D, et groupes sélectionnés. */
+  get sceneSel(): { nodes: string[]; groups: string[] } {
+    const groups = [...new Set([...this.selEnts, ...(this.selGroup ? [this.selGroup] : [])])].filter((i) => this.graph.groups?.[i]);
+    return { nodes: [...new Set([...this.nodeSel, ...Object.keys(nodeCounts(this.tl, this.selEnts))])].filter((i) => this.node(i)), groups };
+  }
+  private count(n: number, one: string, many = one + 's') { return `${n} ${n > 1 ? many : one}`; }
+  private warnings(w: string[]) { if (!w.length) return; this.viewNotice = w; setTimeout(() => { if (this.viewNotice === w) this.viewNotice = []; }, 14000); }
+  /** Point conseillé pour le pivot : centre du contenu à l'instant courant, dans le repère de `frame` (groupe, ou racine). */
+  private pivotFor(nodes: NodeDef[], frame: string | undefined): V3 | undefined {
+    const tl = this.tl; if (!tl) return undefined;
+    const ids = new Set(nodes.map((n) => n.id)), inv = invert(frame ? groupStates(tl, this.t).get(frame)?.sim ?? IDENT : IDENT);
+    const pts = Object.values(tl.entities).filter((e) => ids.has(e.nodeId)).map((e) => worldPos(tl, e.id, Math.max(this.t, e.createdAt))).filter((p): p is V3 => !!p).map((p) => apply(inv, p));
+    return centerOf(pts)?.map((x) => Math.round(x * 1000) / 1000) as V3 | undefined;
+  }
+  /** Groupe la sélection (ou crée un groupe vide) ; rien ne bouge à l'écran. */
+  groupSelection(sel = this.sceneSel, name?: string): string | null {
+    const it = topItems(this.graph, sel.nodes, sel.groups);
+    if (!it.nodes.length && !it.groups.length) { this.say('Sélectionne des objets ou des lampes à grouper.'); return null; }
+    const all = [...it.nodes, ...it.groups.flatMap((i) => membersOf(this.graph, i))], pivot = this.pivotFor(all, commonParent(this.graph, it.nodes, it.groups));
+    let r = { id: '', warnings: [] as string[] };
+    this.mutate(() => { r = createGroup(this.graph, sel.nodes, sel.groups, { name, pivot }); this.selectGroup(r.id); });
+    this.warnings(r.warnings);
+    this.say(`Groupe « ${this.group(r.id)!.name} » créé avec ${this.count(it.nodes.length + it.groups.length, 'élément')} (annulable : Ctrl+Z).`);
+    return r.id;
+  }
+  newGroup(parent?: string): string {
+    let id = ''; this.mutate(() => { id = createGroup(this.graph, [], [], { parent }).id; this.selectGroup(id); });
+    return id;
+  }
+  ungroupSelection(ids = this.sceneSel.groups) {
+    if (!ids.length) { this.say('Sélectionne un groupe à dissocier.'); return; }
+    const kept = ids.flatMap((i) => childNodes(this.graph, i).map((n) => n.id)), w: string[] = [];
+    this.mutate(() => { for (const i of ids) w.push(...ungroup(this.graph, i)); });
+    this.setTreeSelection(kept, []); this.warnings(w);
+    this.say(`${this.count(ids.length, 'groupe')} dissocié${ids.length > 1 ? 's' : ''}, contenu en place (annulable : Ctrl+Z).`);
+  }
+  /** Range des éléments dans un groupe (ou à la racine) sans les déplacer à l'écran. */
+  placeItems(nodes: string[], groups: string[], into: string | undefined): boolean {
+    const it = topItems(this.graph, nodes, groups), move = it.nodes.filter((n) => groupOf(this.graph, n) !== into).length + it.groups.filter((i) => (this.graph.groups?.[i].parent ?? undefined) !== into).length;
+    if (!move) return false;
+    let w: string[] = []; this.mutate(() => { w = placeIn(this.graph, nodes, groups, into); });
+    if (into) delete this.treeClosed[into];
+    this.warnings(w); this.say(`${this.count(move, 'élément')} rangé${move > 1 ? 's' : ''} dans ${into ? '« ' + (this.group(into)?.name ?? into) + ' »' : 'la racine'} (annulable : Ctrl+Z).`);
+    return true;
+  }
+  /** Propriété d'un groupe ; `undefined` la retire (valeur par défaut). */
+  setGroup<K extends keyof GroupDef>(id: string, k: K, v: GroupDef[K] | undefined) {
+    if (!this.group(id)) return;
+    this.mutate(() => { const d = this.graph.groups![id]; if (v === undefined || v === '') delete d[k]; else d[k] = v; }, { key: `g:${id}.${k}` });
+  }
+  setGroupPivot(id: string, p: V3) { this.mutate(() => setPivot(this.graph, id, p), { key: `g:${id}.pivot` }); }
+  centerPivot(id: string) {
+    const p = this.pivotFor(membersOf(this.graph, id), id); if (!p) { this.say('Groupe vide : le pivot reste où il est.'); return; }
+    this.mutate(() => setPivot(this.graph, id, p)); this.say('Pivot placé au centre du contenu, au niveau du point le plus bas (annulable).');
+  }
+  /** Masque / affiche ou verrouille / déverrouille : si tout l'est déjà, l'inverse. */
+  toggleFlag(k: 'hidden' | 'locked', sel = this.sceneSel) {
+    const nodes = sel.nodes.map((i) => this.node(i)!).filter((n) => canGroup(n)), groups = sel.groups.map((i) => this.group(i)!);
+    if (!nodes.length && !groups.length) { this.say(`Sélectionne un objet, une lampe ou un groupe à ${k === 'hidden' ? 'masquer' : 'verrouiller'}.`); return; }
+    const on = ![...nodes, ...groups].every((x) => x[k]);
+    this.mutate(() => { for (const x of [...sel.nodes.map((i) => this.node(i)!).filter((n) => canGroup(n)), ...sel.groups.map((i) => this.group(i)!)]) if (on) x[k] = true; else delete x[k]; });
+    const by = !on && nodes.map((n) => effective(this.graph, n).from[k]).find(Boolean);
+    if (by) this.say(`Toujours ${k === 'hidden' ? 'masqué' : 'verrouillé'} par le groupe « ${this.group(by)?.name ?? by} ».`);
+  }
+  renameItem(kind: 'group' | 'node', id: string, name: string) {
+    const n = name.trim();
+    this.mutate(() => { const x = kind === 'group' ? this.graph.groups![id] : this.graph.nodes.find((q) => q.id === id)!; if (n) x.name = n; else delete x.name; }, { compile: false });
+  }
+  /** Supprime des nœuds, et des groupes avec tout leur contenu : un seul pas d'historique. */
+  removeItems(nodes: string[], groups: string[]) {
+    if (!groups.length) { this.removeNodes(nodes); return; }
+    const del = new Set([...nodes, ...groups.flatMap((i) => membersOf(this.graph, i).map((n) => n.id))].filter((i) => { const n = this.node(i); return n && n.type !== 'start' && n.type !== 'end'; }));
+    this.mutate(() => {
+      for (const i of groups) dropGroup(this.graph, i);
+      this.graph.nodes = this.graph.nodes.filter((n) => !del.has(n.id)); this.graph.links = this.graph.links.filter((l) => !del.has(l.from) && !del.has(l.to));
+      for (const i of del) delete this.graph.layout?.[i];
+      this.selNode = null; this.selNodes = []; this.selLink = null; this.selGroup = null; this.selEnts = [];
+    }, { structural: true });
+    this.say(`${this.count(groups.length, 'groupe')} et ${this.count(del.size, 'nœud')} supprimés (annulable : Ctrl+Z).`);
+  }
+  shiftGroup(id: string, dir: -1 | 1) { const probe = structuredClone($state.snapshot(this.graph)) as Graph; if (moveGroup(probe, id, dir)) this.mutate(() => { moveGroup(this.graph, id, dir); }, { compile: false }); }
+  selectContent(id: string) { this.setTreeSelection(membersOf(this.graph, id).map((n) => n.id), []); }
+  /** Double-clic dans la vue 3D : le groupe qui contient l'objet. */
+  selectGroupOf(ent: string | null) { const g = ent ? this.tl?.entities[ent]?.group : undefined; if (g) this.selectGroup(g); }
+  setTreeClosed(ids: string[], closed: boolean) {
+    for (const i of ids) if (closed) this.treeClosed[i] = true; else delete this.treeClosed[i];
+    try { localStorage.setItem(TREE_KEY, JSON.stringify(Object.keys(this.treeClosed))); } catch { /* stockage indisponible */ }
+  }
+  /** Déplie les parents d'un élément pour qu'il soit visible dans l'arbre. */
+  openTo(kind: 'group' | 'node', id: string) {
+    const n = kind === 'node' ? this.node(id) : undefined, up = kind === 'group' ? chain(this.graph, this.group(id)?.parent) : n ? chain(this.graph, groupOf(this.graph, n)) : [];
+    if (up.some((i) => this.treeClosed[i])) this.setTreeClosed(up, false);
   }
   clearEntSelection() { this.selEnts = []; }
 
@@ -348,9 +468,10 @@ class App {
     const probe = writeGesture(dry, tl, this.t, this.selEnts, g);
     this.viewNotice = probe.warnings;
     if (probe.warnings.length) setTimeout(() => { if (this.viewNotice === probe.warnings) this.viewNotice = []; }, 14000);
-    if (!probe.nodes.length) return false;
+    if (!probe.nodes.length && !probe.groups.length) return false;
     this.mutate(() => { writeGesture(this.graph, tl, this.t, this.selEnts, g); });
-    this.say(`${probe.nodes.length > 1 ? probe.nodes.length + ' nœuds modifiés' : 'Nœud « ' + probe.nodes[0] + ' » modifié'} (annulable : Ctrl+Z).`);
+    const what = [...probe.groups.map((i) => `Groupe « ${this.group(i)?.name ?? i} »`), ...probe.nodes.map((i) => `Nœud « ${i} »`)];
+    this.say(`${what.length > 1 ? what.length + ' éléments modifiés' : what[0] + ' modifié'} (annulable : Ctrl+Z).`);
     return true;
   }
   // ─── Matériaux ↔ sélection ───────────────────────────────────
@@ -358,10 +479,16 @@ class App {
   get materialTargets(): string[] { return materialTargets(this.graph, this.tl, this.selEnts, this.selNode); }
   /** Applique un matériau à la sélection : un seul pas d'historique, annulable. */
   setMaterial(id: string): boolean {
+    if (this.selGroup) {
+      const g = this.group(this.selGroup)!; if (g.material === id) { this.say('Ce matériau est déjà celui du groupe.'); return false; }
+      this.setGroup(this.selGroup, 'material', id); this.say(`Matériau commun « ${materialDef(id).label} » donné au groupe « ${g.name ?? g.id} » (annulable : Ctrl+Z).`); return true;
+    }
     const ids = this.materialTargets;
     if (!ids.length) { this.say('Sélectionne un objet (vue 3D ou graphe) pour lui appliquer un matériau.'); return false; }
     if (!ids.some((i) => this.node(i)?.params.material !== id)) { this.say('Ce matériau est déjà appliqué à la sélection.'); return false; }
     this.mutate(() => { applyMaterial(this.graph, ids, id); });
+    const by = ids.map((i) => effective(this.graph, this.node(i)!).from.material).find(Boolean);
+    if (by) { this.say(`Matériau enregistré, mais le groupe « ${this.group(by)?.name ?? by} » impose le sien.`); return true; }
     this.say(`Matériau « ${materialDef(id).label} » appliqué à ${ids.length > 1 ? ids.length + ' nœuds' : 'la sélection'} (annulable : Ctrl+Z).`);
     return true;
   }

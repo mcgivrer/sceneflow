@@ -150,7 +150,7 @@ export const KINDS: Record<NodeKind, KindSpec> = {
     kind: 'animate', label: 'Animer', cat: 'action', color: '#ff9f5a', in: true, out: true,
     duration: 2, ease: true, doseOn: 'part de l\'animation',
     params: [
-      { key: 'target', label: 'Cible', kind: 'target', hint: 'Id d\'entité. « lamp » vise toutes les instances lamp#… ; dans une boucle, l\'instance de l\'itération courante (lamp#i) si elle existe déjà.' },
+      { key: 'target', label: 'Cible', kind: 'target', hint: 'Id d\'entité ou de groupe. « lamp » vise toutes les instances lamp#… ; dans une boucle, l\'instance de l\'itération courante (lamp#i) si elle existe déjà.' },
       vec('move', 'Position', true),
       vec('rotate', 'Rotation (°)', true),
       { key: 'scale', label: 'Échelle', kind: 'number', min: 0, max: 20, step: 0.1, optional: true },
@@ -159,7 +159,7 @@ export const KINDS: Record<NodeKind, KindSpec> = {
       { key: 'relative', label: 'Position relative', kind: 'bool' }
     ],
     defaults: { target: '', move: null, rotate: null, scale: null, color: null, intensity: null, relative: false },
-    help: 'Anime une entité existante vers de nouvelles valeurs. Les champs vides restent inchangés.'
+    help: 'Anime une entité existante vers de nouvelles valeurs. Les champs vides restent inchangés. Sur un groupe : déplace, tourne, met à l\'échelle l\'ensemble ; l\'intensité multiplie ses lampes (0 = éteintes).'
   },
   script: {
     kind: 'script', label: 'Script JS', cat: 'action', color: '#c6f26e', in: true, out: true,

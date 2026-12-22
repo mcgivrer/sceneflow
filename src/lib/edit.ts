@@ -5,9 +5,12 @@ import type { Graph, NodeDef, ParamValue, Scalar, Timeline } from './types';
 import { evalTrack, isVec } from './tracks';
 import { isExpr, exprBody } from './expr';
 import { fovToLens } from './catalog';
+import { IDENT, apply, eulerOf, groupStates, mulS, quatInv, quatMul, quatOf, rotate } from './groups';
+import type { GroupState } from './groups';
 
 export type Vec3 = [number, number, number];
-export interface EntState { id: string; kind: 'object' | 'light'; pos: Vec3; rot: Vec3; aim?: Vec3; fixedPos?: boolean; }
+/** État monde d'une entité (groupes appliqués). Pour un groupe : position monde de son pivot et rotation monde. */
+export interface EntState { id: string; kind: 'object' | 'light' | 'group'; pos: Vec3; rot: Vec3; aim?: Vec3; fixedPos?: boolean; }
 export type Gesture =
   | { kind: 'move'; delta: Vec3 }
   | { kind: 'rotate'; axis: Vec3; angle: number; pivot: Vec3; orbit: boolean };
@@ -71,30 +74,36 @@ export function transformStates(states: EntState[], g: Gesture): EntState[] {
     const p = new THREE.Vector3(...s.pos);
     const np = g.orbit && !s.fixedPos ? pivot.clone().add(p.clone().sub(pivot).applyQuaternion(q)) : p;
     const out: EntState = { ...s, pos: [np.x, np.y, np.z] };
-    if (s.kind === 'object') out.rot = quatToEuler(q.clone().multiply(eulerToQuat(s.rot)));
+    if (s.kind !== 'light') out.rot = quatToEuler(q.clone().multiply(eulerToQuat(s.rot)));
     if (s.aim) { const a = np.clone().add(new THREE.Vector3(...s.aim).sub(p).applyQuaternion(q)); out.aim = [a.x, a.y, a.z]; }
     return out;
   });
 }
 
-/** États courants (à l'instant t) des entités sélectionnées. */
+/** L'entité est-elle dans un groupe de la liste (le groupe bouge déjà pour elle) ? */
+export function coveredBy(tl: Timeline, id: string, ids: string[]): boolean {
+  for (let k = tl.entities[id]?.group, n = 0; k && n < 64; k = tl.entities[k]?.group, n++) if (ids.includes(k)) return true;
+  return false;
+}
+/** États courants (à l'instant t) des entités sélectionnées, dans le repère du monde. Le contenu d'un groupe sélectionné est omis : il suit son groupe. */
 export function entityStates(tl: Timeline, t: number, ids: string[], graph?: Graph): EntState[] {
-  const out: EntState[] = [];
+  const out: EntState[] = [], gs = groupStates(tl, t);
   for (const id of ids) {
     const e = tl.entities[id];
-    if (!e || (e.kind !== 'object' && e.kind !== 'light')) continue;
+    if (!e || coveredBy(tl, id, ids)) continue;
+    if (e.kind === 'group') { const g = gs.get(id); if (g) out.push({ id, kind: 'group', pos: g.pivot, rot: eulerOf(g.sim.q) }); continue; }
+    if (e.kind !== 'object' && e.kind !== 'light') continue;
     const pos = evalTrack(tl.tracks[id + '.pos'], t);
     if (!isVec(pos)) continue;
     const rot = evalTrack(tl.tracks[id + '.rot'], t);
     const aim = e.kind === 'light' ? evalTrack(tl.tracks[id + '.aim'], t) : undefined;
-    const s: EntState = { id, kind: e.kind, pos: [pos[0], pos[1], pos[2]], rot: isVec(rot) ? [rot[0], rot[1], rot[2]] : [0, 0, 0] };
-    if (isVec(aim) && e.kind === 'light') s.aim = [aim[0], aim[1], aim[2]];
+    const up = e.group ? gs.get(e.group)?.sim : undefined, rl: Vec3 = isVec(rot) ? [rot[0], rot[1], rot[2]] : [0, 0, 0];
+    const s: EntState = { id, kind: e.kind, pos: up ? apply(up, pos) : [pos[0], pos[1], pos[2]], rot: up ? eulerOf(quatMul(up.q, quatOf(rl))) : rl };
+    if (isVec(aim) && e.kind === 'light') s.aim = up ? apply(up, aim) : [aim[0], aim[1], aim[2]];
     out.push(s);
   }
   // les instances de boucle ne tournent pas autour du pivot : elles suivent par décalage de groupe
-  const per: Record<string, number> = {};
-  for (const s of out) { const n = tl.entities[s.id].nodeId; per[n] = (per[n] ?? 0) + 1; }
-  const looped = (n: string) => Object.values(tl.entities).filter((e) => e.nodeId === n).length > 1;
+  const looped = (n: string) => !!n && Object.values(tl.entities).filter((e) => e.nodeId === n).length > 1;
   for (const s of out) s.fixedPos = looped(tl.entities[s.id].nodeId);
   void graph;
   return out;
@@ -110,42 +119,59 @@ export function drivenBy(tl: Timeline, graph: Graph, entityId: string, t: number
     const tg = String(n.params.target ?? '').trim();
     if (!tg) continue;
     if (n.type === 'animate' && !(n.params.move || n.params.rotate)) continue;
-    if (tg === entityId || entityId.startsWith(tg + '#') || tg === (tl.entities[entityId]?.nodeId ?? '')) out.add(n.id);
+    if (tg === entityId || entityId.startsWith(tg + '#') || tg === (tl.entities[entityId]?.nodeId || entityId)) out.add(n.id);
   }
   return [...out];
 }
 
 // ─── Écriture dans le graphe ───────────────────────────────────
-export interface WriteResult { nodes: string[]; warnings: string[]; }
+export interface WriteResult { nodes: string[]; groups: string[]; warnings: string[]; }
 
-/** Applique un geste aux paramètres des nœuds créateurs. Un nœud n'est modifié qu'une fois (toutes ses instances suivent). */
+/** Applique un geste (exprimé dans le monde) aux paramètres des nœuds créateurs et des groupes, dans leur propre repère. Un nœud n'est modifié qu'une fois (toutes ses instances suivent). */
 export function writeGesture(graph: Graph, tl: Timeline, t: number, ids: string[], g: Gesture): WriteResult {
-  const before = entityStates(tl, t, ids);
+  const res: WriteResult = { nodes: [], groups: [], warnings: [] };
+  const locked = ids.filter((id) => isLocked(tl, id));
+  if (locked.length) res.warnings.push(`${locked.map((x) => `« ${x} »`).join(', ')} : verrouillé, non modifié. Déverrouille-le dans l'arbre de scène.`);
+  const before = entityStates(tl, t, ids.filter((id) => !locked.includes(id)));
   const after = transformStates(before, g);
-  const res: WriteResult = { nodes: [], warnings: [] };
-  const done = new Set<string>();
+  const done = new Set<string>(), gs = groupStates(tl, t);
   before.forEach((b, i) => {
-    const a = after[i];
-    const nodeId = tl.entities[b.id].nodeId;
+    const a = after[i], ent = tl.entities[b.id], up: GroupState['sim'] = (ent.group ? gs.get(ent.group)?.sim : undefined) ?? IDENT, inv = quatInv(up.q);
+    /** Vecteur monde → repère du groupe parent. */
+    const local = (d: number[]) => mulS(rotate(inv, d), 1 / up.s);
+    const turn = (r: Vec3) => eulerOf(quatMul(inv, quatOf(r)));
+    const driven = (what: string) => { const l = drivenBy(tl, graph, b.id, t); if (l.length) res.warnings.push(`« ${b.id} » est piloté à cet instant par ${l.join(', ')} (Animer/Script) : seul le point de départ du ${what} est modifié. Reviens avant ce nœud dans la timeline, ou modifie-le.`); };
+    if (b.kind === 'group') {
+      const d = graph.groups?.[b.id]; if (!d) return;
+      const dp = local(a.pos.map((x, k) => x - b.pos[k])), r0 = turn(b.rot), r1 = turn(a.rot), dr = r1.map((x, k) => wrap180(x - r0[k]));
+      let touched = false;
+      if (dp.some((x) => Math.abs(x) > 1e-9)) { d.pos = (d.pos ?? [0, 0, 0]).map((x, k) => r3(x + dp[k])) as Vec3; touched = true; }
+      if (dr.some((x) => Math.abs(x) > 1e-6)) { d.rot = (d.rot ?? [0, 0, 0]).map((x, k) => r3(wrap180(x + dr[k]))) as Vec3; touched = true; }
+      if (touched) res.groups.push(b.id);
+      driven(`groupe ${d.name ?? d.id}`);
+      return;
+    }
+    const nodeId = ent.nodeId;
     if (done.has(nodeId)) return;
     const node = graph.nodes.find((n) => n.id === nodeId);
     if (!node) return;
     done.add(nodeId);
-    const dpos = b.fixedPos && g.kind === 'rotate' ? [0, 0, 0] : a.pos.map((x, k) => x - b.pos[k]);
-    const drot = a.rot.map((x, k) => wrap180(x - b.rot[k]));
+    const dpos = b.fixedPos && g.kind === 'rotate' ? [0, 0, 0] : local(a.pos.map((x, k) => x - b.pos[k]));
+    const r0 = turn(b.rot), r1 = turn(a.rot), drot = r1.map((x, k) => wrap180(x - r0[k]));
     let touched = false;
     if (dpos.some((x) => Math.abs(x) > 1e-9)) touched = setOffset(node, 'pos', dpos, res) || touched;
-    if (node.type === 'object' && drot.some((x) => Math.abs(x) > 1e-9)) touched = setOffset(node, 'rot', drot, res) || touched;
+    if (node.type === 'object' && g.kind === 'rotate' && drot.some((x) => Math.abs(x) > 1e-6)) touched = setOffset(node, 'rot', drot, res) || touched;
     if (node.type === 'light' && b.aim && a.aim && node.params.kind !== 'point') {
-      const da = a.aim.map((x, k) => x - b.aim![k]);
+      const da = local(a.aim.map((x, k) => x - b.aim![k]));
       if (da.some((x) => Math.abs(x) > 1e-9)) touched = setOffset(node, 'aim', da, res) || touched;
     }
     if (touched) res.nodes.push(node.id);
-    const drivers = drivenBy(tl, graph, b.id, t);
-    if (drivers.length) res.warnings.push(`« ${b.id} » est piloté à cet instant par ${drivers.join(', ')} (Animer/Script) : seul le point de départ du nœud ${node.id} est modifié. Reviens avant ce nœud dans la timeline, ou modifie-le.`);
+    driven(`nœud ${node.id}`);
   });
   return res;
 }
+/** Verrouillé : l'entité ou le groupe, directement ou par un groupe parent (calculé à la compilation). */
+export const isLocked = (tl: Timeline, id: string): boolean => tl.entities[id]?.fixed.locked === true;
 
 function setOffset(node: NodeDef, key: string, d: number[], res: WriteResult): boolean {
   const next = offsetVec(node.params[key], d);

@@ -3,6 +3,7 @@
   import { app } from '../lib/app.svelte';
   import { KINDS, summary, nodeIcon } from '../lib/catalog';
   import Icon from './Icon.svelte';
+  import { effective, groupOf } from '../lib/groups';
 
   let { id, selected }: { id: string; selected?: boolean } = $props();
   const hl = $derived(app.entCounts[id] ?? 0);
@@ -11,6 +12,8 @@
   const st = $derived(app.status[id] ?? { state: 'wait', n: 0 });
   const prob = $derived(app.problems.find((p) => p.nodeId === id && p.level === 'error') ? 'error' : app.problems.find((p) => p.nodeId === id) ? 'warn' : '');
   const dur = $derived(n && spec && spec.duration !== null ? (n.duration ?? spec.duration) : null);
+  const gid = $derived(n ? groupOf(app.graph, n) : undefined);
+  const eff = $derived(n && (n.type === 'object' || n.type === 'light') ? effective(app.graph, n) : null);
   const badge = $derived(
     st.state === 'run' ? '◉ en cours' : st.state === 'done' ? (st.n > 1 ? `✓ ×${st.n}` : '✓') : '○ attente'
   );
@@ -26,6 +29,7 @@
       {#if prob}<span class="pb" title="Problème de validation">{prob === 'error' ? '⛔' : '⚠'}</span>{/if}
     </div>
     <div class="id">{id} · {spec.label}{#if dur !== null && dur !== 0} · {dur} s{/if}</div>
+    {#if gid || eff?.hidden || eff?.locked}<div class="gr" title={gid ? 'Groupe de la scène' : undefined}>{#if gid}<Icon name="group" size={11} /><span class="gn">{app.group(gid)?.name ?? gid}</span>{/if}{#if eff?.hidden}<Icon name="hidden" size={12} />{/if}{#if eff?.locked}<Icon name="locked" size={11} />{/if}</div>{/if}
     {#if summary(n.type, n.params)}<div class="sm">{summary(n.type, n.params)}</div>{/if}
     {#if app.runView}
       <div class="bd">
@@ -60,6 +64,7 @@
   .gl { color: var(--c); width: 16px; display: inline-flex; justify-content: center; }
   .tt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
   .id { font-size: 10px; color: var(--dim); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gr { display: flex; align-items: center; gap: 5px; font-size: 10px; color: var(--warn); margin-top: 3px; } .gn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sm { font-size: 11px; color: var(--muted); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .bd { margin-top: 6px; display: flex; gap: 6px; align-items: center; }
   .badge { font-size: 10px; padding: 1px 7px; border-radius: 9px; border: 1px solid var(--line2); color: var(--dim); }

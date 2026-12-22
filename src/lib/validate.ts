@@ -1,6 +1,8 @@
 import type { Graph, LinkDef, Problem } from './types';
 import { KINDS } from './catalog';
 import { checkExpr, exprBody, isExpr } from './expr';
+import { RESERVED_IDS, canGroup, groupList, inCycle } from './groups';
+import { MATERIALS } from './catalog';
 
 export const linkId = (l: LinkDef, i: number) => l.id ?? `${l.from}→${l.to}#${i}`;
 
@@ -75,6 +77,17 @@ export function validate(g: Graph): Problem[] {
     }
     if ((n.type === 'animate' || n.type === 'script') && !String(n.params.target ?? '').trim())
       P.push({ level: 'warn', msg: `${n.id} : aucune cible.`, nodeId: n.id });
+    if (n.group && !canGroup(n)) P.push({ level: 'warn', msg: `${n.id} : un nœud ${k.label} ne se range pas dans un groupe (ignoré).`, nodeId: n.id });
+    else if (n.group && !g.groups?.[n.group]) P.push({ level: 'warn', msg: `${n.id} : groupe « ${n.group} » inconnu, le nœud reste à la racine.`, nodeId: n.id });
+  }
+
+  // Groupes : identifiants (ce sont aussi des cibles d'Animer), parents, matériau commun
+  for (const d of groupList(g)) {
+    if (ids.has(d.id)) P.push({ level: 'error', msg: `Le groupe « ${d.id} » porte le même identifiant qu'un nœud.`, groupId: d.id, fatal: true });
+    if (RESERVED_IDS.includes(d.id)) P.push({ level: 'error', msg: `« ${d.id} » est réservé : choisis un autre identifiant de groupe.`, groupId: d.id, fatal: true });
+    if (d.parent && !g.groups![d.parent]) P.push({ level: 'warn', msg: `Groupe « ${d.id} » : parent « ${d.parent} » inconnu, le groupe reste à la racine.`, groupId: d.id });
+    else if (inCycle(g, d.id)) P.push({ level: 'error', msg: `Groupe « ${d.id} » : il est contenu dans lui-même (parent « ${d.parent} »).`, groupId: d.id });
+    if (d.material && !MATERIALS.includes(d.material) && !g.materials?.[d.material]) P.push({ level: 'warn', msg: `Groupe « ${d.id} » : matériau « ${d.material} » absent du catalogue.`, groupId: d.id });
   }
 
   // Atteignabilité

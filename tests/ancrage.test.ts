@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   defaultDock, dockTo, detach, attach, raise, hitTest, previewRect, normalizeDock, validateDock, migrateLayout, serializeDock, zones, zoneOf, findZone, floatOf,
-  allViews, VIEW_IDS, setSplitSize, toggleView, revealView, moveInZone, zoneBodySizes, setHidden, nodeShown, resizeFloat, setFloatRect, keepFloatsOnScreen, FLOAT_MIN2, MIN_ZONE
+  allViews, isOpenIn, VIEW_IDS, setSplitSize, toggleView, revealView, moveInZone, zoneBodySizes, setHidden, nodeShown, resizeFloat, setFloatRect, keepFloatsOnScreen, FLOAT_MIN2, MIN_ZONE
 } from '../src/lib/dock';
 import type { Dock, DockNode, ZoneRect, Rect } from '../src/lib/dock';
 import { DEFAULT_LAYOUT, normalizeLayout } from '../src/lib/layout';
@@ -30,8 +30,9 @@ test('disposition par défaut : arbre équivalent à l\'ancienne grille', () => 
   const top = root.kids[0] as Extract<DockNode, { t: 'split' }>; assert.equal(top.dir, 'h'); assert.equal(top.kids.length, 3);
   assert.deepEqual(findZone(d, 'panel')!.views, ['inspect', 'mat', 'dsl', 'problems']);
   assert.equal(findZone(d, 'panel')!.open.inspect, true); assert.equal(findZone(d, 'panel')!.open.mat, false);
-  // palette ≈ 180 px, colonne de droite ≈ 430 px, timeline ≈ 210 px sur une fenêtre de 1600 × 900
-  assert.ok(Math.abs(top.sizes[0] * 1568 - 180) < 2 && Math.abs(top.sizes[2] * 1568 - 430) < 2);
+  assert.deepEqual(findZone(d, 'pal')!.views, ['scene', 'pal'], 'arbre de scène au-dessus de la palette'); assert.ok(findZone(d, 'pal')!.open.scene && findZone(d, 'pal')!.open.pal);
+  // colonne de gauche ≈ 240 px, colonne de droite ≈ 430 px, timeline ≈ 210 px sur une fenêtre de 1600 × 900
+  assert.ok(Math.abs(top.sizes[0] * 1568 - 240) < 2 && Math.abs(top.sizes[2] * 1568 - 430) < 2);
   assert.ok(Math.abs(root.sizes[1] * 814 - 210) < 2);
 });
 
@@ -78,7 +79,8 @@ test('bords de fenêtre : gauche, droite, haut, bas ; haut et bas peuvent accuei
 });
 test('vider une zone la supprime et remonte les découpes', () => {
   let d = defaultDock();
-  d = dockTo(d, 'pal', { kind: 'stack', zone: 'panel' }); check(d);                  // la palette quitte sa zone, qui disparaît
+  d = dockTo(d, 'pal', { kind: 'stack', zone: 'panel' }); check(d);                  // la palette quitte sa zone…
+  assert.deepEqual(findZone(d, 'pal')!.views, ['scene']); d = dockTo(d, 'scene', { kind: 'stack', zone: 'panel' }); check(d);   // …puis l'arbre : la zone, vide, disparaît
   assert.equal(findZone(d, 'pal'), undefined); assert.ok(findZone(d, 'panel')!.views.includes('pal'));
   d = dockTo(d, 'tl', { kind: 'stack', zone: 'graph' }); check(d);
   assert.equal(findZone(d, 'tl'), undefined);
@@ -196,6 +198,9 @@ test('validation : JSON invalide, vue inconnue, vue en double, arbre incohérent
     { v: 3, dock: { root: { t: 'split', dir: 'h', sizes: [1, -1], kids: [{ t: 'zone', id: 'a', views: ['pal'] }, { t: 'zone', id: 'b', views: ['graph'] }] } } },
     { v: 3, dock: { root: { t: 'split', dir: 'h', sizes: [1, 1], kids: [{ t: 'zone', id: 'a', views: ['pal'] }, { t: 'zone', id: 'a', views: ['graph'] }] } } }])
     assert.deepEqual(normalizeDock(bad), def, JSON.stringify(bad));
+  // disposition enregistrée avant l'arbre de scène : il s'empile avec la palette, les autres zones et tailles ne bougent pas
+  const old = JSON.parse(serializeDock(def)), kid = old.dock.root.kids[0].kids[0]; kid.views = ['pal']; delete kid.open.scene; delete kid.h.scene; kid.open = {};
+  const up = normalizeDock(old); check(up); assert.deepEqual(zoneOf(up, 'scene')!.views, ['scene', 'pal']); assert.ok(isOpenIn(zoneOf(up, 'pal')!, 'pal') && isOpenIn(zoneOf(up, 'pal')!, 'scene')); assert.deepEqual((up.root as any).kids[0].sizes, (def.root as any).kids[0].sizes);
   const part = normalizeDock({ v: 3, dock: { root: { t: 'split', dir: 'h', sizes: [1, 1], kids: [{ t: 'zone', id: 'a', views: ['pal'] }, { t: 'zone', id: 'b', views: ['graph', 'vp'] }] } } });
   check(part); assert.ok(zoneOf(part, 'tl') && zoneOf(part, 'inspect'), 'les vues manquantes sont ajoutées');
   assert.deepEqual(zoneOf(part, 'graph')!.views, ['graph', 'vp']);

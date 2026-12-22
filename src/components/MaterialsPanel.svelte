@@ -7,12 +7,15 @@
   const ids = $derived(app.materialTargets);
   const nodes = $derived(ids.map((i) => app.node(i)).filter((n) => !!n));
   const mats = $derived([...new Set(nodes.map((n) => String(n!.params.material ?? 'matte')))]);
-  const value = $derived(mats[0] ?? 'matte');
+  const grp = $derived(app.group(app.selGroup));
+  const value = $derived(grp ? (grp.material ?? '') : (mats[0] ?? 'matte'));
   const col = $derived(typeof nodes[0]?.params.color === 'string' && !String(nodes[0]!.params.color).startsWith('=') ? String(nodes[0]!.params.color) : undefined);
 </script>
 
 <div class="mp">
-  {#if !ids.length}
+  {#if grp}
+    <p class="note" data-testid="mat-target">Cible : <b>groupe « {grp.name ?? grp.id} »</b><span class="dim"> · {grp.material ? 'matériau commun : ' + materialDef(grp.material).label : 'chaque objet garde le sien tant que rien n\'est choisi'}</span></p>
+  {:else if !ids.length}
     <p class="dim note">Aucun objet sélectionné : sélectionne un objet dans la vue 3D ou un nœud Objet dans le graphe, puis clique un matériau pour le lui appliquer. Tu peux déjà parcourir la banque.</p>
   {:else}
     <p class="note" data-testid="mat-target">
@@ -20,7 +23,7 @@
       {#if mats.length > 1}<span class="dim"> · matériaux différents ({mats.map((m) => materialDef(m).label).join(', ')})</span>{:else}<span class="dim"> · {materialDef(value).label}</span>{/if}
     </p>
   {/if}
-  <MaterialEditor value={ids.length ? value : ''} color={col} onpick={(id) => app.setMaterial(id)} />
+  <MaterialEditor value={grp || ids.length ? value : ''} color={col} onpick={(id) => app.setMaterial(id)} />
 </div>
 
 <style>

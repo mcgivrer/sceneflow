@@ -239,8 +239,9 @@ with sync_playwright() as p:
     items = pg4.evaluate("[...document.querySelectorAll('#ctxmenu > [role=menuitem]')].map(b=>[b.textContent.trim(), !!b.querySelector('svg')])")
     check('menu d\'une vue : texte conservé, icône devant chaque entrée', len(items) >= 3 and all(i[1] for i in items), str(items))
     pg4.keyboard.press('Escape'); W4(200)
-    # pastille de la Palette : à droite, sans couvrir son titre
-    r = pg4.evaluate("(()=>{const p=document.querySelector('[data-zone=pal] .pill').getBoundingClientRect(),t=document.querySelector('.pal .ttl'),g=document.createRange();g.selectNodeContents(t);const x=g.getBoundingClientRect(),z=document.querySelector('[data-zone=pal]').getBoundingClientRect();return {pl:p.left,pr:p.right,tr:x.right,zr:z.right}})()")
+    # pastille de la Palette seule dans sa zone : à droite, sans couvrir son titre
+    pg4.locator('[data-more=pal]').click(); W4(200); pg4.locator('#ctxmenu [data-act=move]').click(); W4(200); pg4.locator('#ctxmenu [data-act="to:left"]').click(); W4(500)
+    r = pg4.evaluate("(()=>{const zn=document.querySelector('.slot[data-slot=pal]').closest('[data-zone]'),p=zn.querySelector('.pill').getBoundingClientRect(),t=document.querySelector('.pal .ttl'),g=document.createRange();g.selectNodeContents(t);const x=g.getBoundingClientRect(),z=zn.getBoundingClientRect();return {pl:p.left,pr:p.right,tr:x.right,zr:z.right}})()")
     check('pastille de la Palette à droite de la zone, hors du titre', r['pl'] >= r['tr'] and r['zr'] - r['pr'] <= 12, str(r))
     # 6.7 largeurs : l'en-tête et la page ne débordent jamais
     for w in (800, 1000, 1280, 1600):

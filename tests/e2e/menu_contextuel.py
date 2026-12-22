@@ -231,6 +231,7 @@ with sync_playwright() as p:
     tstart([(hx, hy)]); pg.wait_for_timeout(250); tend(); pg.wait_for_timeout(500)
     check('relâché avant 500 ms : pas de menu', menu().count() == 0, str(menu().count()))
     # multi-touch
+    pg.locator('.svelte-flow').first.scroll_into_view_if_needed(); W(200); hx, hy = ctr('hero')          # la page a pu défiler : positions relues
     tstart([(hx, hy)]); pg.wait_for_timeout(150); tstart([(hx, hy), (hx + 60, hy + 40)]); pg.wait_for_timeout(700); cm = menu().count(); tend(); W(300)
     check('deuxième doigt (pinch) : pas de menu', cm == 0, str(cm))
     # appui long sur le fond

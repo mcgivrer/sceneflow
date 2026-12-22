@@ -2,7 +2,7 @@
   import { layout } from '../lib/layout.svelte';
   import { dockHost } from '../lib/hosts';
   import { drag, describe } from '../lib/dockdrag.svelte';
-  import { SECTION_VIEWS, VIEW_IDS, VIEW_LABELS, nodeShown } from '../lib/dock';
+  import { NARROW_VIEWS, VIEW_IDS, VIEW_LABELS, nodeShown } from '../lib/dock';
   import type { Zone, ViewId } from '../lib/dock';
   import DockNode from './DockNode.svelte';
   import DockZone from './DockZone.svelte';
@@ -14,7 +14,7 @@
   const maxed = $derived(d.max && !d.hidden[d.max] && !layout.floatOf(d.max) ? d.max : null);
   // Vue étroite : pile plate (3D, sections, graphe, palette, timeline) avec les mêmes hôtes ; la disposition enregistrée n'est pas touchée.
   const nz = $state<Zone>({ t: 'zone', id: 'narrow', views: [], open: {}, h: {} });
-  const nsec = $derived(SECTION_VIEWS.filter((v) => !d.hidden[v]));
+  const nsec = $derived(NARROW_VIEWS.filter((v) => !d.hidden[v]));
   const nzone = $derived({ ...nz, views: nsec });
   const nshow = (v: ViewId) => !d.hidden[v];
 </script>

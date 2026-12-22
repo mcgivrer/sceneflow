@@ -27,6 +27,7 @@
         rect = r ? { x: Math.min(r.x0, r.x1), y: Math.min(r.y0, r.y1), w: Math.abs(r.x1 - r.x0), h: Math.abs(r.y1 - r.y0) } : null;
         if (ids) app.setEntSelection(mergeSelection(app.selEnts, ids, shift));
       };
+      stage.onDouble = (id) => app.selectGroupOf(id);
       stage.onGesture = (g) => app.applyGesture(g);
       stage.onNeedEdit = () => { app.viewMode = 'edit'; };
       stage.onEditCam = (st) => app.saveEditView(st); if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) (window as unknown as { __stage: Stage }).__stage = stage; }

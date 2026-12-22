@@ -51,8 +51,9 @@
   const btns = (menu: Element) => Array.from(menu.children).filter((c): c is HTMLButtonElement => c instanceof HTMLButtonElement);
   function focusFirst(menu: Element) { btns(menu)[0]?.focus({ preventScroll: true }); }
 
-  function activate(it: MenuItem) {
-    if (it.children) { sub = sub === it.id ? null : it.id; return; }
+  function activate(it: MenuItem, e?: MouseEvent) {
+    // à la souris, le survol a déjà ouvert le sous-menu : le clic ne doit pas le refermer
+    if (it.children) { sub = sub === it.id && (e as PointerEvent | undefined)?.pointerType !== 'mouse' ? null : it.id; return; }
     if (!it.enabled) return;
     onpick(it.id);
   }
@@ -79,7 +80,7 @@
     {#if it.sep}<div class="sep" role="separator"></div>
     {:else}
       <button role="menuitem" class="mi" data-act={it.id} tabindex="-1" aria-disabled={!it.enabled && !it.children} aria-haspopup={it.children ? 'menu' : undefined} aria-expanded={it.children ? sub === it.id : undefined}
-        class:off={!it.enabled && !it.children} title={it.reason ?? ''} onclick={() => activate(it)}
+        class:off={!it.enabled && !it.children} title={it.reason ?? ''} onclick={(e) => activate(it, e)}
         onpointerenter={(e) => { if (e.pointerType === 'mouse') sub = it.children ? it.id : null; }}>
         <span class="lead">{#if it.icon}<Icon name={it.icon} size={16} />{:else if items.some((x) => x.icon)}<span class="ph"></span>{/if}<span class="lb">{it.label}</span></span>
         {#if it.children}<span class="ar" aria-hidden="true">▸</span>{:else if it.shortcut}<span class="sc">{it.shortcut}</span>{/if}

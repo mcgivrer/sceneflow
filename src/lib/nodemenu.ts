@@ -41,6 +41,7 @@ export function pasteNodes(g: Graph, clip: NodeClip, o: { at?: { x: number; y: n
     const n = clone(src);
     n.id = uniqueId(g, baseOf(src.id));
     const nm = copyName(src.name); if (nm) n.name = nm; else delete n.name;
+    if (n.group && !g.groups?.[n.group]) delete n.group;               // groupe supprimé depuis la copie : la copie va à la racine
     g.nodes.push(n); map.set(src.id, n.id);
     lay[n.id] = [clip.pos[src.id][0] + dx, clip.pos[src.id][1] + dy];
   }

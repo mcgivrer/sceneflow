@@ -4,6 +4,7 @@
 // gaussiens en deux passes, et ils sont ajoutés dans la passe de sortie, sans mélange en pleine résolution.
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+import { LENS_HEAD, LENS_MIX, LENS_UV } from './wxlens';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 
 /** Poids des niveaux de la pyramide (demi-résolution → 1/256), calés par moindres carrés sur l'ancien UnrealBloomPass (rayon 0,5). */
@@ -43,26 +44,35 @@ void main(){
   vec3 c = s(0.,0.) * 4.0 + (s(0.,1.) + s(0.,-1.) + s(1.,0.) + s(-1.,0.)) * 2.0 + s(1.,1.) + s(-1.,1.) + s(1.,-1.) + s(-1.,-1.);
   gl_FragColor = vec4(c * (uGain / 16.0), 1.0);
 }`;
-const OUT = /* glsl */ `
+const outFrag = (wx: boolean) => /* glsl */ `
 #include <tonemapping_pars_fragment>
 uniform sampler2D tScene, tBloom; uniform float uBloom; varying vec2 vUv;
+${wx ? LENS_HEAD : ''}
 void main(){
-  vec4 c = texture2D(tScene, vUv);
-  if (uBloom > 0.0) c.rgb += texture2D(tBloom, vUv).rgb * uBloom;
+  vec2 uv = vUv;
+  ${wx ? LENS_UV : ''}
+  vec4 c = texture2D(tScene, uv);
+  if (uBloom > 0.0) c.rgb += texture2D(tBloom, uv).rgb * uBloom;
+  ${wx ? LENS_MIX : ''}
   gl_FragColor = vec4(c.rgb, 1.0);
   gl_FragColor.rgb = ACESFilmicToneMapping(gl_FragColor.rgb);
   gl_FragColor = sRGBTransferOETF(gl_FragColor);
 }`;
 
+/** Météo à l'écran : intensité des gouttes et des nappes (0 à 1), inclinaison (rad), éclair, avancée et dérive des gouttes, temps de la timeline. */
+export interface ScreenWeather { lens: number; sheet: number; slant: number; flash: number; dropT: number; dropSlant: number; time: number; light: number; }
+
 export class PostChain {
   bloom = true;
   strength = 0.32;
+  /** null : pas de météo à l'écran (la passe de sortie n'en calcule rien). */
+  weather: ScreenWeather | null = null;
   readonly weights = [...BLOOM_WEIGHTS];
   readonly sceneRT: THREE.WebGLRenderTarget;
   private outRT: THREE.WebGLRenderTarget;
   private levels: THREE.WebGLRenderTarget[] = [];
   private quad = new FullScreenQuad();
-  private first: THREE.ShaderMaterial; private down: THREE.ShaderMaterial; private up: THREE.ShaderMaterial; private out: THREE.ShaderMaterial;
+  private first: THREE.ShaderMaterial; private down: THREE.ShaderMaterial; private up: THREE.ShaderMaterial; private out: THREE.ShaderMaterial; private outWx: THREE.ShaderMaterial;
 
   constructor(private renderer: THREE.WebGLRenderer, threshold = 1.0) {
     const half = { type: THREE.HalfFloatType, depthBuffer: false, stencilBuffer: false } as const;
@@ -76,7 +86,9 @@ export class PostChain {
     this.down = mat(DOWN, src());
     // résultat = agrandi × gain + niveau déjà présent × poids (facteur constant)
     this.up = mat(UP, { ...src(), uGain: { value: 1 } }, { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.ConstantAlphaFactor, transparent: true });
-    this.out = mat(OUT, { tScene: { value: null }, tBloom: { value: null }, uBloom: { value: 0 }, toneMappingExposure: { value: 1 } });
+    const base = () => ({ tScene: { value: null }, tBloom: { value: null }, uBloom: { value: 0 }, toneMappingExposure: { value: 1 } });
+    this.out = mat(outFrag(false), base());
+    this.outWx = mat(outFrag(true), { ...base(), uRes: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 }, uLens: { value: 0 }, uSheet: { value: 0 }, uSlant: { value: 0 }, uWxFlash: { value: 0 }, uDropT: { value: 0 }, uDropSlant: { value: 0 }, uSheetC: { value: new THREE.Color() } });
   }
 
   /** Taille en pixels réels (déjà multipliée par le pixel ratio). */
@@ -108,19 +120,24 @@ export class PostChain {
     const r = this.renderer, auto = r.autoClear;
     r.setRenderTarget(this.sceneRT); r.autoClear = true; r.render(scene, cam);
     r.autoClear = false;
-    const U = this.out.uniforms, on = this.bloom && this.strength > 0;
+    const W = this.weather, wx = !!W && (W.lens > 0.01 || W.sheet > 0.01 || W.flash > 0.01), out = wx ? this.outWx : this.out;
+    if (W && wx) {
+      const V = out.uniforms; (V.uRes.value as THREE.Vector2).set(this.sceneRT.width, this.sceneRT.height); V.uTime.value = W.time; V.uLens.value = W.lens; V.uSheet.value = W.sheet;
+      V.uSlant.value = W.slant; V.uWxFlash.value = W.flash; V.uDropT.value = W.dropT; V.uDropSlant.value = W.dropSlant; (V.uSheetC.value as THREE.Color).setRGB(0.5, 0.58, 0.72).multiplyScalar(W.light);
+    }
+    const U = out.uniforms, on = this.bloom && this.strength > 0;
     U.uBloom.value = on ? this.strength : 0;
     U.tBloom.value = on ? this.renderBloom().texture : null;
     U.tScene.value = this.sceneRT.texture; U.toneMappingExposure.value = r.toneMappingExposure;
     const withLook = !!look?.enabled;
-    this.blit(this.out, this.sceneRT, withLook ? this.outRT : null);
+    this.blit(out, this.sceneRT, withLook ? this.outRT : null);
     if (withLook) { look!.renderToScreen = true; look!.render(r, this.outRT, this.outRT, 0, false); }
     r.setRenderTarget(null); r.autoClear = auto;
   }
 
   dispose() {
     for (const t of [this.sceneRT, this.outRT, ...this.levels]) t.dispose();
-    for (const m of [this.first, this.down, this.up, this.out]) m.dispose();
+    for (const m of [this.first, this.down, this.up, this.out, this.outWx]) m.dispose();
     this.quad.dispose();
   }
 }

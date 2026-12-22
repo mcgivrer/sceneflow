@@ -92,6 +92,14 @@ export function windTheta(theta0: number, t: number): number {
   return theta0 + 0.025 * (Math.cos(1.3) - Math.cos(t * 0.031 + 1.3)) / 0.031;
 }
 
+// ─── Météo à l'écran et débris (updateWeather) ───────────────
+/** Débris emportés (feuilles, papiers) : à partir de 9 m/s de vent, moins sous la pluie, aucun sous la neige. */
+export const debrisAmount = (wind: number, rain: number, snow: number) => clamp((wind - 9) / 12, 0, 1) * (1 - Math.min(1, snow)) * (1 - 0.5 * Math.min(1, rain));
+/** Gouttes sur l'objectif : apparaissent quand il pleut vraiment (STT : (pluie − 0,1) × 1,4). */
+export const lensAmount = (rain: number) => clamp((rain - 0.1) * 1.4, 0, 1);
+/** Inclinaison (rad) des nappes de pluie : vent de travers, moins la vitesse latérale de la caméra, sur 17 m/s de chute. */
+export const sheetSlant = (side: number, camSide: number) => -clamp(Math.atan2(side - camSide * 0.3, 17), -0.9, 0.9);
+
 // ─── Brume (atmoJS, skyFog) ──────────────────────────────────
 const ATMO = { tR: [0.042, 0.098, 0.232], tM: 0.021, g: 0.8, K: 12 };
 export const ATMO_K = ATMO.K;

@@ -82,7 +82,8 @@
 
   const optList = [
     ['shadows', 'Ombres temps réel'], ['softShadows', 'Ombres douces (PCF)'],
-    ['envLighting', 'Éclairage du ciel (PMREM)'], ['bloom', 'Bloom']
+    ['envLighting', 'Éclairage du ciel (PMREM)'], ['bloom', 'Bloom'],
+    ['wetReflections', 'Reflets du sol mouillé'], ['lensDrops', 'Gouttes sur l’objectif']
   ] as const;
 </script>
 

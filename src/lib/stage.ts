@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import type { KeyValue, Timeline } from './types';
 import { evalTrack, hashStr, isNum, mulberry32, isVec, lightning, strikeAt, TIME_PRESETS, WEATHER_PRESETS } from './tracks';
-import { ATMO_K, BOLT_V, GroundSim, PathSim, WIND_GUST, boltStrike, dirOf, fogColor, moonPhase, skyColors, skyElevation, windSpeed, windTheta } from './skysim';
+import { ATMO_K, BOLT_V, GroundSim, PathSim, WIND_GUST, boltStrike, dirOf, fogColor, moonPhase, skyColors, skyElevation, windSpeed, windTheta, debrisAmount, lensAmount, sheetSlant } from './skysim';
 import { makeBolt, makePrecip, makeSkyMaterial, makeSkyUniforms, updatePrecip } from './skyshader';
 import type { Precip, SkyUniforms } from './skyshader';
 import { materialDef } from './materials';
@@ -13,6 +13,7 @@ import type { DecorKit } from './decor';
 import { Gizmo } from './gizmo';
 import { LookPass } from './lookpass';
 import { PostChain } from './post';
+import { GroundMirror, WXU, patchWeather } from './wxsurface';
 import { blendLooks } from './looks';
 import type { GizmoMode, GizmoSpace, Snap } from './gizmo';
 import { entityStates, transformStates } from './edit';
@@ -29,8 +30,8 @@ export type DisplayMode = 'wire' | 'face' | 'shadow' | 'material' | 'render';
  *  shadowRes : résolution (px) d'une face de cube. Coût approximatif : pointShadows × 6 passes de scène à shadowRes². */
 /** skyQuality : coût du ciel et de la météo. high = 100 % des gouttes et flocons, nuages à 4 octaves ; medium = 50 % ; low = 25 % et nuages à 2 octaves. */
 export type SkyQuality = 'low' | 'medium' | 'high';
-export interface StageOptions { shadows: boolean; softShadows: boolean; envLighting: boolean; bloom: boolean; pointShadows: number; shadowRes: number; skyQuality: SkyQuality; }
-export const DEFAULT_OPTIONS: StageOptions = { shadows: true, softShadows: true, envLighting: true, bloom: true, pointShadows: 2, shadowRes: 512, skyQuality: 'high' };
+export interface StageOptions { shadows: boolean; softShadows: boolean; envLighting: boolean; bloom: boolean; pointShadows: number; shadowRes: number; skyQuality: SkyQuality; wetReflections: boolean; lensDrops: boolean; }
+export const DEFAULT_OPTIONS: StageOptions = { shadows: true, softShadows: true, envLighting: true, bloom: true, pointShadows: 2, shadowRes: 512, skyQuality: 'high', wetReflections: true, lensDrops: true };
 const PRECIP_SCALE: Record<SkyQuality, number> = { low: 0.25, medium: 0.5, high: 1 };
 export const MODES: { id: DisplayMode; label: string; hint: string }[] = [
   { id: 'wire', label: 'Trait', hint: 'Fil de fer' },
@@ -101,6 +102,10 @@ export class Stage {
   private leafSig = ''; private groundSig = '';
   private groundMats: THREE.MeshStandardMaterial[] = [];
   private rainFx: Precip;
+  private debrisFx!: Precip;
+  private mirror = new GroundMirror();
+  private wxHide: THREE.Object3D[] = [];
+  private wxFlat = false;
   private snowFx: Precip;
   private bolt: ReturnType<typeof makeBolt>;
   private boltK = -2; private boltShown = false;
@@ -151,12 +156,13 @@ export class Stage {
     this.scene.add(this.sun, this.sun.target, this.hemi, this.decor, this.root, this.grid);
     this.grid.visible = false;
 
-    // précipitations (gouttes et flocons instanciés, repris de STT) et éclairs : un seul jeu de particules par type, graine fixe
+    // précipitations (gouttes, flocons et débris instanciés, repris de STT ; volumes et tailles divisés par deux : nos scènes sont plus petites que la ville) et éclairs : un seul jeu de particules par type, graine fixe
     const lin = (hex: string, k: number) => new THREE.Color(hex).multiplyScalar(k);
     const sh = { fog: this.fogCol, flash: this.flashU, cyan: new THREE.Color().setRGB(0.05, 0.6, 0.9), amber: new THREE.Color().setRGB(1, 0.5, 0.14) };
-    this.rainFx = makePrecip(16000, { mode: 0, box: [110, 80, 110], shutter: 1 / 38, size: 0.03, near: 4, col: lin('#a9bedf', 1.1), seed: 5 }, sh);
-    this.snowFx = makePrecip(22000, { mode: 1, box: [84, 60, 84], shutter: 1 / 260, size: 0.11, near: 1.2, bokeh: 1, col: lin('#d4dcec', 0.45), seed: 11 }, sh);
-    this.scene.add(this.rainFx.mesh, this.snowFx.mesh);
+    this.rainFx = makePrecip(16000, { mode: 0, box: [56, 40, 56], shutter: 1 / 38, size: 0.016, near: 5, col: lin('#a9bedf', 1.1), seed: 5 }, sh);
+    this.snowFx = makePrecip(22000, { mode: 1, box: [44, 32, 44], shutter: 1 / 260, size: 0.055, near: 1.2, bokeh: 1, col: lin('#d4dcec', 0.45), seed: 11 }, sh);
+    this.debrisFx = makePrecip(700, { mode: 2, box: [44, 26, 44], shutter: 1 / 50, size: 0.09, near: 1.2, col: lin('#6b5232', 0.5), seed: 23 }, sh);
+    this.scene.add(this.rainFx.mesh, this.snowFx.mesh, this.debrisFx.mesh);
     this.bolt = makeBolt(BOLT_V);
     this.scene.add(this.bolt.mesh);
 
@@ -412,12 +418,13 @@ export class Stage {
     const ground = (color: number, size = 160, seasonal = 0) => {
       const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.9, metalness: 0.0 });
       mat.userData.base = mat.color.clone(); mat.userData.seasonal = seasonal;
-      this.groundMats.push(mat);
+      this.groundMats.push(mat); patchWeather(mat, ['sf-street', 'plaza', 'studio'].includes(preset) ? 'flat' : 'soil');
       const m = this.mesh(new THREE.PlaneGeometry(size, size), mat, { cast: false, edges: false });
       m.rotation.x = -Math.PI / 2; this.decor.add(m); return m;
     };
     const box = (w: number, h: number, d: number, x: number, y: number, z: number, color: number, rough = 0.9) => {
       const m = this.mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0.1 }), { edges: false });
+      if (h <= 0.5 && y < 1 && w * d > 20) patchWeather(m.material as THREE.Material, 'flat');      // trottoirs et estrades basses : du sol
       m.position.set(x, y, z); this.decor.add(m); return m;
     };
     const windows = (w: number, h: number, x: number, y0: number, z: number, density: number) => {
@@ -454,7 +461,7 @@ export class Stage {
     } else if (preset === 'desert') {
       const mat = new THREE.MeshStandardMaterial({ color: 0xc9a46a, roughness: 1 });
       mat.userData.base = mat.color.clone(); mat.userData.seasonal = 0;
-      this.groundMats.push(mat);
+      this.groundMats.push(mat); patchWeather(mat, 'ground');
       const geo = new THREE.PlaneGeometry(220, 220, 120, 120);
       const p = geo.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i); const d = Math.hypot(x, y); p.setZ(i, (Math.sin(x * 0.07) * Math.cos(y * 0.05) * 2.2 + Math.sin(x * 0.19 + y * 0.11) * 0.35) * Math.min(1, d / 18)); }
@@ -466,7 +473,7 @@ export class Stage {
       const wall = this.mesh(new THREE.PlaneGeometry(100, 40), new THREE.MeshStandardMaterial({ color: 0x9aa1ab, roughness: 1 }), { cast: false, edges: false });
       wall.position.set(0, 20, -16); this.decor.add(wall);
     } else {
-      const kit: DecorKit = { root: this.decor, mesh: (g, m, o) => this.mesh(g, m, o), ground, box, leafMat: this.leafMat, canopies: this.canopies, terrain: null, setTerrain: (t) => { this.terrain = t; } };
+      const kit: DecorKit = { root: this.decor, mesh: (g, m, o) => this.mesh(g, m, o), ground, box, leafMat: this.leafMat, canopies: this.canopies, terrain: null, setTerrain: (t) => { this.terrain = t; patchWeather(t.mesh.material as THREE.Material, 'ground'); } };
       if (!buildExtraDecor(preset, kit)) ground(0x808791, 100);
     }
     this.leafSig = ''; this.groundSig = '';
@@ -478,11 +485,31 @@ export class Stage {
     const t0 = performance.now();
     this.apply();
     const cam = this.cam;
+    this.renderMirror(cam);
     this.post.render(this.scene, cam, this.look.pass);
     this.drawOverlay(cam);
     const dt = performance.now() - t0;
     this.fps = this.fps * 0.9 + (1000 / Math.max(1, dt)) * 0.1;
     this.onFrame?.(dt);
+  }
+
+  /** Matériaux nouveaux : météo greffée une seule fois. Recense aussi les sols (à cacher dans le miroir). */
+  private weatherMaterials() {
+    this.wxHide = [this.rainFx.mesh, this.snowFx.mesh, this.debrisFx.mesh, this.bolt.mesh, this.grid]; this.wxFlat = false;
+    this.scene.traverse((o) => {
+      const me = o as THREE.Mesh; if (!me.isMesh) return;
+      const m = ((me.userData.mats as MatVariants | undefined)?.render ?? me.material) as THREE.Material;
+      if (Array.isArray(m)) return;
+      patchWeather(m, 'object');
+      if (m.userData.wx === 'flat' || m.userData.wx === 'soil') { this.wxHide.push(me); this.wxFlat = true; } else if (m.userData.wx === 'ground') this.wxHide.push(me);
+    });
+  }
+  /** Reflets du sol mouillé : seulement s'il y a de l'eau, un sol plan, et si l'option et la qualité le permettent. */
+  private renderMirror(cam: THREE.PerspectiveCamera) {
+    this.weatherMaterials();
+    const on = this.opts.wetReflections && this.opts.skyQuality !== 'low' && (this.mode === 'render' || this.mode === 'material') && WXU.uWxWet.value > 0.02 && this.wxFlat && cam.position.y > 0.05;
+    WXU.uWxReflOn.value = on ? 1 : 0;
+    if (on) { const pr = this.renderer.getPixelRatio(); this.mirror.render(this.renderer, this.scene, cam, this.w * pr, this.h * pr, this.wxHide); }
   }
 
   private apply() {
@@ -563,6 +590,18 @@ export class Stage {
     mk(this.rainFx, -17, 0.9, 0, rain * 0.72);
     this.snowFx.uni.uColA.value.set('#d4dcec').multiplyScalar(0.45 * (1 + 1.4 * sk.day));
     mk(this.snowFx, -1.6, 0.85, 0.7 + wspd * 0.06, snow * 0.62);
+    const debris = debrisAmount(wspd, rain, snow);
+    mk(this.debrisFx, -0.4, 1, 1.6, debris);
+    // surfaces : mouillées ou enneigées (jamais à l'intérieur)
+    const R = Math.min(1, rain * 0.72);
+    WXU.uWxWet.value = indoor ? 0 : wet * (1 - cover); WXU.uWxSnow.value = indoor ? 0 : cover * cover * (3 - 2 * cover);
+    WXU.uWxRain.value = wxOn ? R : 0; WXU.uWxTime.value = t; WXU.uWxFog.value.setRGB(hz[0], hz[1], hz[2]);
+    // écran : gouttes sur l'objectif (vue du plan seulement), nappes de pluie, éclair
+    const side = new THREE.Vector3(1, 0, 0).applyQuaternion(this.cam.quaternion), across = wvx * side.x + wvz * side.z;
+    this.post.weather = wxOn && (rain > 0.05 || flash > 0.01) ? {
+      lens: this.opts.lensDrops && this.viewMode === 'plan' ? lensAmount(R) : 0, sheet: R, slant: sheetSlant(across, camVel.dot(side)), flash,
+      dropT: 0.1 * t + Math.hypot(wp[0], wp[1]) * 0.01, dropSlant: Math.max(-0.8, Math.min(0.8, across * 0.03)), time: t, light: 0.55 + 0.45 * sk.day
+    } : null;
     // éclair : tracé déterministe (graine, indice), reconstruit seulement quand l'indice change
     if (L.k !== this.boltK && L.k >= 0 && tl) {
       this.boltK = L.k;
@@ -579,22 +618,15 @@ export class Stage {
       this.leafSig = lsig; srgb(this.leafMat.color, foliage);
       for (const c of this.canopies) { const s0 = c.userData.s0 as THREE.Vector3; c.visible = leaf > 0.04; c.scale.copy(s0).multiplyScalar(0.15 + 0.85 * leaf); }
     }
-    const gsig = [cover, ...gTint].map((x) => Math.round(x * 100)).join(',');
-    const white = new THREE.Color(0.93, 0.95, 1);
+    const gsig = [...gTint].map((x) => Math.round(x * 100)).join(',');
     if (gsig !== this.groundSig) {
       this.groundSig = gsig;
       for (const m of this.groundMats) {
         const base = m.userData.base as THREE.Color; const sea = (m.userData.seasonal as number) ?? 0;
         const tint = new THREE.Color().setRGB(gTint[0], gTint[1], gTint[2], THREE.SRGBColorSpace);
-        m.color.copy(base).lerp(tint, sea).lerp(white, Math.min(1, cover * 0.95));
-      }
-      if (this.terrain) {
-        const att = this.terrain.mesh.geometry.attributes.color as THREE.BufferAttribute; const b = this.terrain.base;
-        for (let i = 0; i < att.count; i++) att.setXYZ(i, b[i * 3] + (0.93 - b[i * 3]) * cover * 0.9, b[i * 3 + 1] + (0.95 - b[i * 3 + 1]) * cover * 0.9, b[i * 3 + 2] + (1 - b[i * 3 + 2]) * cover * 0.9);
-        att.needsUpdate = true;
+        m.color.copy(base).lerp(tint, sea);
       }
     }
-    for (const m of this.groundMats) { m.roughness = 0.92 - wet * 0.78 * (1 - cover); m.metalness = wet * 0.25 * (1 - cover); m.envMapIntensity = 0.6 + wet * 1.2; }
 
     // éclairage d'environnement (PMREM) depuis le ciel, mis à jour avec parcimonie
     if (this.envOn) {
@@ -872,7 +904,8 @@ export class Stage {
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
     this.envRT?.dispose(); this.pmrem.dispose(); this.post.dispose(); this.gizmo.dispose();
-    for (const o of [this.rainFx, this.snowFx]) { o.g.dispose(); (o.mesh.material as THREE.Material).dispose(); }
+    this.mirror.dispose();
+    for (const o of [this.rainFx, this.snowFx, this.debrisFx]) { o.g.dispose(); (o.mesh.material as THREE.Material).dispose(); }
     this.bolt.g.dispose(); this.bolt.mat.dispose(); this.skyMat.dispose(); this.skyMat2.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();

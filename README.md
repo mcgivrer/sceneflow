@@ -83,13 +83,19 @@ Le ciel et la météo reprennent les modèles de la démo `inc-demo` du jeu **ST
 - `src/lib/skyshader.ts` (three.js) : shader du ciel (atmosphère, embrasement du couchant, halo et disque du soleil, étoiles, plafond nuageux fractal poussé par le vent, lueur des éclairs), précipitations instanciées avec flou de bougé (16 000 gouttes, 22 000 flocons), ruban d'éclair orienté vers la caméra.
 - `src/lib/stage.ts` : branchement (uniformes partagés entre le ciel visible et celui de l'éclairage PMREM, brume `FogExp2` teintée par le ciel, sol mouillé/enneigé).
 
+- `src/lib/wxsurface.ts` : météo sur les surfaces, reprise de `apps/infinity-network-city/src/city.mjs` et greffée sur tous les matériaux standard (décors et objets). **Sol mouillé** : bitume foncé, flaques, reflets de la scène étirés vers la caméra (caméra miroir à l'échelle 0,4) ; terre, sable et herbe reflètent moins. **Parois** : lustre rasant. **Neige** : par plaques, puis sur tout ce qui regarde le ciel (toits, objets, arbres).
+- `src/lib/wxlens.ts` : météo à l'écran, reprise de `shared/photo.js` : perles et gouttes qui glissent sur l'objectif (vue du plan seulement), nappes de pluie inclinées par le vent, éclair.
+- **Débris** emportés à partir de 9 m/s de vent (feuilles, papiers).
+- **Mis à l'échelle** : inc-demo filme des avenues de 200 m, nos scènes font 20 m. Volumes et tailles des particules, flaques et étirement des reflets sont réduits. **Ajout SceneFlow** : ronds des gouttes dans les flaques.
+- Options de la vue 3D : « Reflets du sol mouillé » (un second rendu de la scène, seulement quand le sol est mouillé ; coupé en qualité basse) et « Gouttes sur l'objectif ».
+
 **Paramètres du nœud Environnement** (tous optionnels, anciennes valeurs inchangées) : `hour` (0 à 24, remplace `time` ; le soleil suit l'astronomie), `cloud` (couverture 0 à 1), `wind` (auto / calm / breeze / gale ; auto suit la météo), `intensity` (0 à 1,6, multiplie pluie et neige). Météo `blizzard` ajoutée. Déclarés dans le catalogue, `validate.ts` (avertissement hors bornes), les schémas de `dsl.ts` (énumérations fermées, sans `maxLength` ; Nano ne choisit que `vent`) et le mode démo (« blizzard », « tempête de neige », « vent », « à 18h30 », « minuit », « battante »). Nano ne produit jamais de JavaScript.
 
 **Déterminisme** : aucune horloge ni `Math.random` ; vent, nuages, gouttes, sol et éclairs dépendent de la graine et du temps de la timeline (tests : même image au même instant, décalage des nuages identique en revenant en arrière).
 
 **Qualité** (Options du viewport, « Qualité du ciel et de la météo ») : haute (100 % des particules, nuages à 4 octaves), moyenne (50 %), basse (25 %, 2 octaves de bruit de nuages).
 
-- **Non repris de STT** : reflets de flaques (caméra miroir), brume en hauteur et lueur de ville (pas de ville), lumières de nuit des quartiers, caméra de pluie sur l'objectif. Pas de météo « zones » ni de vent par rafale individuelle sur les arbres.
+- **Non repris de STT** : brume en hauteur et lueur de ville, traces de pneus et de pas dans la neige, météo automatique qui change toute seule (ici, la timeline décide), vent sur les arbres.
 - **Ajouts SceneFlow (absents de STT)** : la **lune** et ses phases (période synodique de 29,53 jours selon la saison), `hour` continu, `intensity`, `blizzard`.
 - Limites : l'heure `hour` interpole des valeurs dérivées entre nœuds, ce n'est pas une piste continue ; les mesures de coût ne sont qu'indicatives (SwiftShader).
 

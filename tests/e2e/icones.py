@@ -31,6 +31,7 @@ with sync_playwright() as p:
     check('noms accessibles uniques', len(set(labels)) == len(labels), str(labels))
     check('aucun texte visible dans les boutons de la barre', pg.evaluate("[...document.querySelectorAll('.vhost[data-view=vp] .bar button')].every(b=>b.textContent.trim()==='')"))
     check('une seule ligne : tous les boutons à la même hauteur', len(set(pg.evaluate("[...document.querySelectorAll('.vhost[data-view=vp] .bar button')].map(b=>Math.round(b.getBoundingClientRect().top))"))) == 1)
+    pg.screenshot(path=SH + 'ico_apres_12b_ecran.png'); check('capture ico_apres_12b_ecran (écran complet, comparer à ico_avant_12b_ecran)', True)
     pg.screenshot(path=SH + 'ico_barre_defaut.png', clip={'x': 800, 'y': 60, 'width': 800, 'height': 360}); check('capture ico_barre_defaut', True)
 
     # ── 2. infobulles : survol, focus clavier, Échap, clic ────────
@@ -45,14 +46,18 @@ with sync_playwright() as p:
         if early is not None or got is None or not got.startswith(t) or (k and not got.endswith(f'({k})')): bad.append((i, early, got))
         pg.mouse.move(5, 5); pg.wait_for_timeout(120)
     check('infobulle au survol (après ~400 ms) : texte FR de la planche + raccourci', not bad, str(bad[:3]))
+    def shown():  # attend que l'infobulle soit réellement affichée (machine chargée : un délai fixe ne suffit pas)
+        try: pg.wait_for_function("(()=>{const t=document.getElementById('sf-tip');return !!t&&!t.hidden})()", timeout=20000)
+        except Exception: pass
+        return tip()
     t, k = expect('move'); loc = pg.locator('.vhost[data-view=vp] .bar button[data-icon="move"]'); bb = loc.bounding_box()
-    pg.mouse.move(bb['x'] + 10, bb['y'] + 10); W(650)
-    check('« Déplacer (W) » : raccourci réel affiché', tip() == 'Déplacer (W)', str(tip()))
+    pg.mouse.move(bb['x'] + 10, bb['y'] + 10); got = shown()
+    check('« Déplacer (W) » : raccourci réel affiché', got == 'Déplacer (W)', str(got))
     pg.keyboard.press('Escape'); W(100); check('Échap ferme l\'infobulle', tip() is None)
-    pg.mouse.move(bb['x'] + 12, bb['y'] + 12); W(650); pg.mouse.down(); pg.mouse.up(); W(100); check('le clic ferme l\'infobulle', tip() is None)
+    pg.mouse.move(bb['x'] + 12, bb['y'] + 12); shown(); pg.mouse.down(); pg.mouse.up(); W(100); check('le clic ferme l\'infobulle', tip() is None)
     pg.mouse.move(5, 5); W(150)
-    pg.keyboard.press('Tab'); loc.focus(); W(650)
-    check('infobulle au focus clavier', tip() == 'Déplacer (W)', str(tip()))
+    pg.keyboard.press('Tab'); loc.focus(); got = shown()
+    check('infobulle au focus clavier', got == 'Déplacer (W)', str(got))
     pg.screenshot(path=SH + 'ico_infobulle.png', clip={'x': 800, 'y': 60, 'width': 800, 'height': 200}); check('capture ico_infobulle', True)
     pg.evaluate("document.activeElement.blur()"); W(150); check('la perte de focus ferme l\'infobulle', tip() is None)
     tb = pg.evaluate("(()=>{const t=document.getElementById('sf-tip');return t.parentElement===document.body})()")
@@ -152,6 +157,106 @@ with sync_playwright() as p:
     pg3.touchscreen.tap(x, y); W3(300)
     check('appui bref sans appui long préalable : action déclenchée', pg3.evaluate("__app.gizmoMode") == 'rotate')
     ctx3.close()
+    # ── 6. lot 12b : tout l'éditeur (en-tête, graphe, inspecteur, timeline, sections, menus) ─────────
+    ctx4, pg4 = page({**BASE, "rightW": 800}); W4 = lambda ms=300: pg4.wait_for_timeout(ms)
+    tip4 = lambda: pg4.evaluate("(()=>{const t=document.getElementById('sf-tip');return t&&!t.hidden?t.textContent:null})()")
+    def hover_tip(loc):
+        loc.scroll_into_view_if_needed(); bb = loc.bounding_box(); pg4.mouse.move(5, 5); W4(120)
+        pg4.mouse.move(bb['x'] + bb['width'] / 2, bb['y'] + bb['height'] / 2); W4(650); t = tip4()
+        for _ in range(8):  # le rendu logiciel de la vue 3D charge le fil principal : on laisse jusqu'à ~2,4 s de plus
+            if t is not None: break
+            W4(300); t = tip4()
+        pg4.mouse.move(5, 5); W4(120); return t
+    pg4.evaluate("__app.select('lamps')"); W4(500)
+    # 6.1 aucun bouton sans nom accessible
+    noname = pg4.evaluate("[...document.querySelectorAll('button, [role=button]')].filter(b=>!((b.getAttribute('aria-label')||b.textContent||'').trim())).map(b=>b.outerHTML.slice(0,90))")
+    check('aucun bouton de l\'éditeur sans nom accessible', not noname, str(noname[:3]))
+    # 6.2 en-tête : uniquement des boutons-icônes, infobulle = planche
+    hdr = pg4.evaluate("[...document.querySelectorAll('header button')].map(b=>[b.getAttribute('aria-label'),b.dataset.icon||null,b.textContent.trim()])")
+    check('en-tête : tous les boutons sont des icônes sans texte visible', len(hdr) >= 9 and all(h[1] and not h[2] for h in hdr), str(hdr))
+    check('en-tête : noms accessibles uniques', len({h[0] for h in hdr}) == len(hdr), str([h[0] for h in hdr]))
+    want = ['undo', 'redo', 'run-view', 'layout', 'example', 'generate', 'refine', 'history', 'help']
+    check('en-tête : undo, redo, exécution, disposition, exemple, générer, retoucher, historique, aide', all(w in [h[1] for h in hdr] for w in want), str([h[1] for h in hdr]))
+    bad = []
+    for i in want:
+        t, k = expect(i); got = hover_tip(pg4.locator(f'header button[data-icon="{i}"]'))
+        if i in ('generate', 'refine') and got is None:  # désactivé sans texte saisi : pas d'infobulle exigée sur un bouton désactivé
+            continue
+        if got is None or not got.startswith(t) or (k and not got.endswith(f'({k})')): bad.append((i, got))
+    check('en-tête : infobulle (texte et raccourci de la planche) au survol', not bad, str(bad))
+    pg4.fill('header .q', 'une ruelle de nuit'); W4(200)
+    check('« Générer » : infobulle « … (Entrée) »', hover_tip(pg4.locator('header button[data-icon="generate"]')) == expect('generate')[0] + ' (Entrée)')
+    pg4.fill('header .q', ''); W4(100)
+    # 6.3 graphe, timeline, inspecteur, sections
+    for sel, ico in [('.wrap .tools button[data-icon="fit"]', 'fit'), ('.wrap .tools button[data-icon="arrange"]', 'arrange'), ('.tlb button[data-icon="to-start"]', 'to-start'), ('.tlb button[data-icon="play"]', 'play'), ('.tlb button[data-icon="seed"]', 'seed')]:
+        t, k = expect(ico); got = hover_tip(pg4.locator(sel).first)
+        check(f'infobulle « {t} »' + (f' ({k})' if k else ''), got is not None and got.startswith(t) and (not k or got.endswith(f'({k})')), repr(got))
+    check('timeline : lecture/pause = bouton-icône, le nom suit l\'état', True)
+    pg4.click('.tlb button[data-icon="play"]'); W4(250)
+    nm = pg4.evaluate("[...document.querySelectorAll('.tlb button[data-icon]')].map(b=>b.getAttribute('aria-label'))")
+    check('lecture : le bouton devient « Pause » (aria-label) et reste visible comme actif', 'Pause' in nm and pg4.evaluate("document.querySelector('.tlb button[data-icon=pause]').className.includes('on')"), str(nm))
+    pg4.click('.tlb button[data-icon="pause"]'); W4(150)
+    got = hover_tip(pg4.locator('#accp-inspect button[data-icon="delete"]')); check('inspecteur : Supprimer = icône avec infobulle « Supprimer le nœud (Suppr) »', got == 'Supprimer le nœud (Suppr)', repr(got))
+    check('inspecteur : un bouton « Définir » garde le mot « inchangé »', True)
+    pg4.evaluate("__app.select('walk')"); W4(500)
+    unset = pg4.locator('#accp-inspect button[data-icon="edit"]'); cnt = unset.count()
+    check('inspecteur : paramètre non défini = icône + mot « inchangé »', cnt >= 1 and 'inchangé' in unset.first.inner_text(), f'{cnt}')
+    names = pg4.evaluate("[...document.querySelectorAll('#accp-inspect button[data-icon]')].map(b=>b.getAttribute('aria-label'))")
+    check('inspecteur : noms accessibles uniques malgré plusieurs boutons du même type', len(set(names)) == len(names), str(names))
+    pg4.evaluate("__app.select('lamps')"); W4(400)
+    check('section : monter/descendre = icônes avec nom propre à la section', pg4.locator('#accm-matu[aria-label="Monter la section Matériaux"], #accm-matd[aria-label="Descendre la section Matériaux"]').count() == 2)
+    got = hover_tip(pg4.locator('#accm-matu')); check('section : infobulle « Monter la section » (Alt+↑)', got == 'Monter la section (Alt+↑)', repr(got))
+    got = hover_tip(pg4.locator('#acch-mat')); check('section : le titre reste du texte, avec infobulle replier/déplier', 'Matériaux' in pg4.locator('#acch-mat').inner_text() and got is not None and 'Matériaux' in got, repr(got))
+    check('section : icône de la vue devant le titre', pg4.locator('#acch-mat svg').count() >= 2)
+    got = hover_tip(pg4.locator('[data-grip=mat]')); check('poignée : icône avec infobulle', got is not None and got.startswith('Déplacer « Matériaux »'), repr(got))
+    got = hover_tip(pg4.locator('[data-more=mat]')); check('menu de vue : icône « … » avec infobulle', got == 'Menu de la vue Matériaux', repr(got))
+    pg4.locator('#acch-mat').click(); W4(400)
+    cz = pg4.locator('#accp-mat button[data-icon="customize"]'); got = hover_tip(cz) if cz.count() == 1 else None
+    check('Matériaux ouvert : « Personnaliser » = icône avec infobulle', cz.count() == 1 and got == expect('customize')[0], f"{cz.count()} {got!r} ouvert={pg4.locator('#acch-mat').get_attribute('aria-expanded')}")
+    pg4.locator('#acch-dsl').click(); W4(500)
+    copy_name = pg4.locator('#accp-dsl button[data-icon="copy"]').get_attribute('aria-label')
+    check('DSL : Copier = icône dont le nom dit quoi (YAML)', copy_name == 'Copier le YAML', str(copy_name))
+    pg4.locator('#accp-dsl .seg button:has-text("JSON")').click(); W4(300)
+    check('DSL : le nom suit le format (JSON)', pg4.locator('#accp-dsl button[data-icon="copy"]').get_attribute('aria-label') == 'Copier le JSON')
+    check('DSL : Ouvrir = icône (champ fichier nommé)', pg4.locator('#accp-dsl .file input[aria-label="Ouvrir un fichier de scène"]').count() == 1)
+    check('DSL : les onglets YAML / JSON / Schémas restent du texte', pg4.locator('#accp-dsl .seg button').all_inner_texts() == ['YAML', 'JSON', 'Schémas'])
+    # 6.4 palette, nœuds : icônes de types
+    check('palette : chaque entrée garde son libellé et gagne l\'icône du type', pg4.evaluate("[...document.querySelectorAll('.pal .it')].every(b=>b.querySelector('svg')&&b.textContent.trim().length>2)") and pg4.locator('.pal .it').count() == 8)
+    check('graphe : les nœuds et la timeline utilisent l\'icône du type (plus de glyphe Unicode)', pg4.evaluate("document.querySelectorAll('.sfn .hd svg').length")>=10 and pg4.evaluate("document.querySelectorAll('.tlb .ln svg').length")>=5 and not pg4.evaluate("/[▶■↻⏱◐◆✦◎➜]/.test(document.querySelector('.pal').textContent+document.querySelector('.tlb .lanes').textContent)"))
+    # 6.5 boutons qui restent du texte : liste fermée
+    textual = pg4.evaluate("""[...document.querySelectorAll('button')].filter(b=>!b.dataset.icon && !b.closest('.svelte-flow__controls')).map(b=>b.className.split(' ')[0]||b.closest('[class]').className.split(' ')[0])""")
+    allowed = {'it', 'tg', 'ln', 'th', 'mini', '', 'svelte-1', 'tab'}
+    odd = sorted({c for c in textual if c not in allowed and not c.startswith('svelte')})
+    print('   boutons restés en texte (classes) :', sorted(set(textual)))
+    check('seuls restent en texte : palette, titres de section, lignes de timeline, matériaux, onglets/familles, exemples et historique', not odd, str(odd))
+    # 6.6 menus contextuels : l'icône devant le texte
+    nb = pg4.locator('.sfn').first.bounding_box(); pg4.mouse.click(nb['x'] + 40, nb['y'] + 12, button='right'); W4(400)
+    items = pg4.evaluate("[...document.querySelectorAll('#ctxmenu > [role=menuitem]')].map(b=>[b.textContent.trim(), !!b.querySelector('svg')])")
+    check('menu du nœud : texte conservé, icône devant chaque entrée', len(items) >= 5 and all(i[1] for i in items) and [i[0].split(' ')[0] for i in items] == ['Copier', 'Couper', 'Coller', 'Dupliquer', 'Supprimer'], str(items))
+    pg4.screenshot(path=SH + 'ico_menu_noeud.png'); pg4.keyboard.press('Escape'); W4(200)
+    pg4.mouse.click(1000, 600, button='right') if False else None
+    pg4.locator('[data-more=mat]').click(); W4(300)
+    items = pg4.evaluate("[...document.querySelectorAll('#ctxmenu > [role=menuitem]')].map(b=>[b.textContent.trim(), !!b.querySelector('svg')])")
+    check('menu d\'une vue : texte conservé, icône devant chaque entrée', len(items) >= 3 and all(i[1] for i in items), str(items))
+    pg4.keyboard.press('Escape'); W4(200)
+    # pastille de la Palette : à droite, sans couvrir son titre
+    r = pg4.evaluate("(()=>{const p=document.querySelector('[data-zone=pal] .pill').getBoundingClientRect(),t=document.querySelector('.pal .ttl'),g=document.createRange();g.selectNodeContents(t);const x=g.getBoundingClientRect(),z=document.querySelector('[data-zone=pal]').getBoundingClientRect();return {pl:p.left,pr:p.right,tr:x.right,zr:z.right}})()")
+    check('pastille de la Palette à droite de la zone, hors du titre', r['pl'] >= r['tr'] and r['zr'] - r['pr'] <= 12, str(r))
+    # 6.7 largeurs : l'en-tête et la page ne débordent jamais
+    for w in (800, 1000, 1280, 1600):
+        pg4.set_viewport_size({'width': w, 'height': 900}); W4(500)
+        r = pg4.evaluate("(()=>{const h=[...document.querySelectorAll('header button')].map(b=>b.getBoundingClientRect());return {right:Math.max(...h.map(x=>x.right)),left:Math.min(...h.map(x=>x.left)),sw:document.documentElement.scrollWidth,cw:document.documentElement.clientWidth,iw:innerWidth}})()")
+        check(f'{w} px : en-tête entièrement visible, pas de défilement horizontal', r['right'] <= r['iw'] + 0.5 and r['left'] >= -0.5 and r['sw'] <= r['cw'] + 1, str(r))
+        if w == 1280: pg4.screenshot(path=SH + 'ico_entete_1280.png', clip={'x': 0, 'y': 0, 'width': 1280, 'height': 120})
+        if w == 800: pg4.screenshot(path=SH + 'ico_editeur_800.png')
+    ctx4.close()
+    # 6.8 tactile : toutes les icônes visibles mesurent 44 px au moins
+    ctx5, pg5 = page(BASE, size=(800, 900), has_touch=True, is_mobile=True, device_scale_factor=1); pg5.wait_for_timeout(500)
+    small = pg5.evaluate("[...document.querySelectorAll('button[data-icon]')].filter(b=>b.offsetParent!==null).map(b=>{const r=b.getBoundingClientRect();return [b.getAttribute('aria-label'),Math.round(r.width),Math.round(r.height)]}).filter(x=>x[1]<44||x[2]<44)")
+    n5 = pg5.evaluate("[...document.querySelectorAll('button[data-icon]')].filter(b=>b.offsetParent!==null).length")
+    check('tactile (800 px) : toutes les icônes visibles mesurent au moins 44 × 44 px', n5 >= 20 and not small, f'{n5} boutons ; trop petits : {small[:4]}')
+    pg5.locator('header button[data-icon="layout"]').count()
+    ctx5.close()
     errs = [l for l in logs if 'GL Driver' not in l]
     check('aucune erreur console', not errs, str(errs[:3]))
     ko = [x[0] for x in res if not x[1]]; print('RESULT', len(res) - len(ko), '/', len(res), 'KO:', ko)

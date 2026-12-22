@@ -113,7 +113,10 @@ with sync_playwright() as p:
     check('scénario inchangé par la caméra d\'édition', pg.evaluate("JSON.stringify(__app.graph.nodes.filter(n=>n.type==='camera').map(n=>n.params))")==cam0)
     check('vue d\'édition hors DSL (clé à part)', pg.evaluate("!!localStorage.getItem('sceneflow.view.v1') && !localStorage.getItem('sceneflow.v1').includes('yaw')"))
     pg.screenshot(path=SH+'manip_vue_edition.png')
-    pg.evaluate("__app.playing=true"); wait(2500); check('lecture possible en vue d\'édition', pg.evaluate("__app.t")>6.2, str(pg.evaluate("__app.t"))); pg.evaluate("__app.playing=false")
+    pg.evaluate("__app.playing=true")
+    try: pg.wait_for_function("__app.t>6.2", timeout=30000)   # la lecture avance au rythme des images rendues
+    except Exception: pass
+    check('lecture possible en vue d\'édition', pg.evaluate("__app.t")>6.2, str(pg.evaluate("__app.t"))); pg.evaluate("__app.playing=false")
     # F recadre
     pg.evaluate("__app.t=6"); wait(300); x,y=sp('hero'); pg.mouse.click(x,y+8); wait(500)
     st0=pg.evaluate("JSON.stringify(__stage.getEditState())"); pg.keyboard.press('f'); wait(500)

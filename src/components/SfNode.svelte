@@ -1,7 +1,8 @@
 <script lang="ts">
   import { Handle, Position } from '@xyflow/svelte';
   import { app } from '../lib/app.svelte';
-  import { KINDS, summary } from '../lib/catalog';
+  import { KINDS, summary, nodeIcon } from '../lib/catalog';
+  import Icon from './Icon.svelte';
 
   let { id, selected }: { id: string; selected?: boolean } = $props();
   const hl = $derived(app.entCounts[id] ?? 0);
@@ -19,7 +20,7 @@
   <div class="sfn" class:sel={selected} class:ents={hl > 0} class:rv={app.runView} class:p-err={prob === 'error'} data-state={st.state} style="--c:{spec.color}">
     {#if spec.in}<Handle type="target" position={Position.Left} />{/if}
     <div class="hd">
-      <span class="gl">{spec.glyph}</span>
+      <span class="gl"><Icon name={nodeIcon(n.type)} size={14} /></span>
       <span class="tt">{n.name ?? spec.label}</span>
       {#if hl > 1}<span class="inst" title="{hl} instances sélectionnées dans la vue 3D">{hl} instances</span>{/if}
       {#if prob}<span class="pb" title="Problème de validation">{prob === 'error' ? '⛔' : '⚠'}</span>{/if}
@@ -56,7 +57,7 @@
   .sfn.rv[data-state='run'] { box-shadow: 0 0 14px color-mix(in srgb, var(--c) 70%, transparent); border-color: var(--c); }
   .sfn.p-err { border-color: var(--err); }
   .hd { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 13px; }
-  .gl { color: var(--c); width: 16px; text-align: center; }
+  .gl { color: var(--c); width: 16px; display: inline-flex; justify-content: center; }
   .tt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
   .id { font-size: 10px; color: var(--dim); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sm { font-size: 11px; color: var(--muted); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

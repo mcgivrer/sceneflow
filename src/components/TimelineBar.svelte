@@ -1,6 +1,8 @@
 <script lang="ts">
   import { app } from '../lib/app.svelte';
-  import { KINDS } from '../lib/catalog';
+  import { KINDS, nodeIcon } from '../lib/catalog';
+  import Icon from './Icon.svelte';
+  import IconButton from './IconButton.svelte';
 
   let area: HTMLDivElement;
   const dur = $derived(Math.max(0.5, app.duration));
@@ -38,8 +40,8 @@
 
 <section class="hud tlb">
   <div class="ctl">
-    <button class="big" onclick={() => { app.playing = false; app.seek(0); }} title="Retour au début">⏮</button>
-    <button class="big primary" onclick={() => app.togglePlay()} title="Lecture / pause (Espace)">{app.playing ? '❚❚' : '▶'}</button>
+    <IconButton icon="to-start" onclick={() => { app.playing = false; app.seek(0); }} />
+    <IconButton icon={app.playing ? 'pause' : 'play'} primary active={app.playing} onclick={() => app.togglePlay()} />
     <select bind:value={app.speed} aria-label="Vitesse" style="width:78px">
       {#each [0.25, 0.5, 1, 2, 4] as s}<option value={s}>× {s}</option>{/each}
     </select>
@@ -47,7 +49,7 @@
     <label class="seed">graine
       <input type="text" inputmode="numeric" value={app.graph.seed} onchange={(e) => setSeed(e.currentTarget.value)} style="width:74px" />
     </label>
-    <button onclick={rollSeed} title="Nouvelle graine aléatoire" class="big">🎲</button>
+    <IconButton icon="seed" onclick={rollSeed} />
     <span class="info dim">
       {#if app.compiling}compilation…{:else}compilé en {app.compileInfo.ms} ms ({app.compileInfo.mode === 'worker' ? 'Worker' : 'direct'}) · {app.tl?.execs.length ?? 0} exécutions{/if}
       {#if app.tl && !app.tl.endReached}<span class="warnc"> · End non atteint</span>{/if}
@@ -62,7 +64,7 @@
     {#each lanes as l (l.id)}
       <div class="lbl" title={l.node?.name ?? l.id} style="--c:{l.node ? KINDS[l.node.type].color : '#888'}"
         class:sel={app.selNode === l.id}>
-        <button class="ln" onclick={() => app.select(l.id)}>{l.node ? KINDS[l.node.type].glyph : ''} {l.id}</button>
+        <button class="ln" onclick={() => app.select(l.id)}>{#if l.node}<Icon name={nodeIcon(l.node.type)} size={12} />{/if} {l.id}</button>
       </div>
       <div class="trk" onpointerdown={down} onpointermove={move} role="presentation">
         {#each l.execs as e}
@@ -88,7 +90,7 @@
   .lanes { position: relative; display: grid; grid-template-columns: 132px 1fr; overflow: auto; flex: 1; min-height: 0; align-content: start; }
   .lbl { padding: 0 6px; border-right: 1px solid var(--line2); border-bottom: 1px solid rgba(143, 179, 201, .07); height: 20px; display: flex; align-items: center; position: sticky; left: 0; background: #0a1118; z-index: 2; }
   .lbl.sel { background: #12212c; }
-  .ln { all: unset; cursor: pointer; font-size: 11px; color: var(--c); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; width: 100%; }
+  .ln { all: unset; cursor: pointer; font-size: 11px; color: var(--c); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; width: 100%; display: flex; align-items: center; gap: 5px; }
   .trk { position: relative; height: 20px; border-bottom: 1px solid rgba(143, 179, 201, .07); cursor: ew-resize; touch-action: none; }
   .trk.hd, .lbl.hd { height: 22px; position: sticky; top: 0; z-index: 3; background: #0c141c; }
   .tk { position: absolute; top: 4px; font-size: 10px; color: var(--dim); transform: translateX(-50%); }

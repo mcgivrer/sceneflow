@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "icons": "node tools/icons.mjs",
+    "e2e": "node tools/e2e.mjs",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "esbuild tests/compile.test.ts tests/dsl.test.ts tests/nano.test.ts tests/materials.test.ts tests/edit.test.ts tests/layout.test.ts tests/looks.test.ts tests/accordion.test.ts tests/sky.test.ts tests/nodemenu.test.ts tests/ancrage.test.ts tests/toolbar.test.ts tests/icons.test.ts --bundle --packages=external --platform=node --format=esm --outdir=.tmp-test --out-extension:.js=.mjs --log-level=warning && node --test .tmp-test/*.mjs"
   },

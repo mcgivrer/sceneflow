@@ -4,8 +4,9 @@ import type { Graph, LinkDef, NodeDef, NodeKind, ParamValue } from './types';
 import { sanitizeMaterial, FAMILIES, BUMP_KINDS } from './materials';
 import { KINDS, SHAPES, MATERIALS, PRESETS, TIMES, WEATHERS, WINDS, SEASONS, EASES } from './catalog';
 import { LOOK_IDS } from './looks';
+import { groupToObject, sanitizeGroup } from './groups';
 
-const RESERVED = new Set(['type', 'name', 'duration', 'ease', 'code']);
+const RESERVED = new Set(['type', 'name', 'duration', 'ease', 'code', 'group', 'hidden', 'locked']);
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 // ─── Objet DSL (format de référence) ───────────────────────────
@@ -14,6 +15,9 @@ export function graphToObject(g: Graph): Record<string, unknown> {
   for (const n of g.nodes) {
     const o: Record<string, unknown> = { type: n.type };
     if (n.name) o.name = n.name;
+    if (n.group) o.group = n.group;
+    if (n.hidden) o.hidden = true;
+    if (n.locked) o.locked = true;
     for (const [k, v] of Object.entries(n.params ?? {})) if (v !== null && v !== undefined && v !== '') o[k] = v;
     if (n.duration !== undefined) o.duration = n.duration;
     if (n.ease) o.ease = n.ease;
@@ -29,6 +33,7 @@ export function graphToObject(g: Graph): Record<string, unknown> {
     return o;
   });
   const out: Record<string, unknown> = { scenario: g.scenario, seed: g.seed, nodes, links };
+  if (g.groups && Object.keys(g.groups).length) out.groups = Object.fromEntries(Object.entries(g.groups).map(([id, d]) => [id, groupToObject(d)]));
   if (g.materials && Object.keys(g.materials).length) out.materials = Object.fromEntries(Object.entries(g.materials).map(([id, m]) => { const { id: _i, ...rest } = m; void _i; return [id, rest]; }));
   if (g.layout && Object.keys(g.layout).length) out.layout = Object.fromEntries(Object.entries(g.layout).map(([k, v]) => [k, [Math.round(v[0]), Math.round(v[1])]]));
   return out;
@@ -83,6 +88,9 @@ export function normalizeGraph(raw: unknown): ParseResult {
     if (o.duration !== undefined) n.duration = typeof o.duration === 'number' || typeof o.duration === 'string' ? o.duration : Number(o.duration);
     if (o.ease !== undefined) { if (EASES.includes(String(o.ease))) n.ease = o.ease as NodeDef['ease']; else errors.push(`Nœud « ${id} » : ease « ${o.ease} » inconnu.`); }
     if (o.code !== undefined) n.code = String(o.code);
+    if (typeof o.group === 'string' && o.group) n.group = o.group;
+    if (o.hidden === true) n.hidden = true;
+    if (o.locked === true) n.locked = true;
     nodes.push(n);
   };
   if (Array.isArray(raw.nodes)) raw.nodes.forEach((o, i) => addNode(isObj(o) ? String(o.id ?? `n${i}`) : `n${i}`, o));
@@ -108,12 +116,16 @@ export function normalizeGraph(raw: unknown): ParseResult {
   if (isObj(raw.layout)) for (const [k, v] of Object.entries(raw.layout)) if (Array.isArray(v) && v.length >= 2 && Number.isFinite(+v[0]) && Number.isFinite(+v[1])) layout[k] = [+v[0], +v[1]];
   const materials: Record<string, import('./materials').MaterialDef> = {};
   if (isObj(raw.materials)) for (const [id, m] of Object.entries(raw.materials)) { const d = sanitizeMaterial(m, id); if (d) materials[id] = d; else errors.push(`Matériau « ${id} » invalide.`); }
+  const groups: NonNullable<Graph['groups']> = {};
+  if (isObj(raw.groups)) for (const [id, d] of Object.entries(raw.groups)) { const x = sanitizeGroup(d, id, errors); if (x) groups[id] = x; }
+  else if (raw.groups !== undefined && raw.groups !== null) errors.push('« groups » doit être un objet (identifiant → groupe).');
   const seed = Number(raw.seed);
   const graph: Graph = {
     scenario: raw.scenario === undefined ? 'Sans titre' : String(raw.scenario),
     seed: Number.isFinite(seed) ? Math.floor(seed) : 1, nodes, links, layout
   };
   if (Object.keys(materials).length) graph.materials = materials;
+  if (Object.keys(groups).length) graph.groups = groups;
   return { graph: errors.some((e) => /^Nœud/.test(e)) && !nodes.length ? undefined : graph, errors };
 }
 
@@ -193,7 +205,9 @@ export const DSL_SCHEMA: Record<string, unknown> = {
         properties: {
           type: { enum: Object.keys(KINDS) }, name: { type: 'string' },
           duration: { type: ['number', 'string'] }, ease: { enum: EASES },
-          code: { type: 'string', description: 'script JS (écrit par l\'humain uniquement)' }
+          code: { type: 'string', description: 'script JS (écrit par l\'humain uniquement)' },
+          group: { type: 'string', description: 'groupe de la scène (nœuds object et light ; un seul par nœud)' },
+          hidden: { type: 'boolean', description: 'ni rendu, ni éclairage' }, locked: { type: 'boolean', description: 'ni clic ni gizmo dans la vue 3D' }
         },
         additionalProperties: true
       }
@@ -203,6 +217,19 @@ export const DSL_SCHEMA: Record<string, unknown> = {
       items: {
         type: 'object', required: ['from', 'to'],
         properties: { from: { type: 'string' }, to: { type: 'string' }, name: { type: 'string' }, if: { type: 'string' }, weight: { type: 'number', minimum: 0 } }
+      }
+    },
+    groups: {
+      type: 'object', description: 'groupes de la scène (id → définition) : transformation autour d\'un pivot et propriétés communes ; un groupe est aussi une cible des nœuds animate et script',
+      additionalProperties: {
+        type: 'object', additionalProperties: false,
+        properties: {
+          name: { type: 'string' }, parent: { type: 'string', description: 'groupe parent' },
+          pos: vec3, rot: vec3, scale: { type: 'number', exclusiveMinimum: 0 }, pivot: vec3,
+          hidden: { type: 'boolean' }, locked: { type: 'boolean' },
+          material: { type: 'string', description: 'matériau commun aux objets' }, color, emissive: { type: 'number', minimum: 0, description: 'éclat commun' },
+          shadows: { type: 'boolean', description: 'false : aucune ombre projetée' }, intensity: { type: 'number', minimum: 0, description: 'multiplicateur des lampes' }
+        }
       }
     },
     layout: { type: 'object', additionalProperties: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 } },

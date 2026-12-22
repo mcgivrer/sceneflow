@@ -17,6 +17,27 @@ export interface NodeDef {
   duration?: number | string;
   ease?: Ease;
   code?: string;
+  group?: string;     // groupe de la scène (un seul par nœud ; nœuds Objet et Lumière)
+  hidden?: boolean;   // masqué : ni rendu, ni éclairage
+  locked?: boolean;   // verrouillé : ni clic ni gizmo dans la vue 3D
+}
+
+/** Groupe de la scène : transformation autour d'un pivot, visibilité, verrou et propriétés communes à ses membres. Valeurs numériques (pas d'expression). */
+export interface GroupDef {
+  id: string;
+  name?: string;
+  parent?: string;                         // groupe parent (imbrication)
+  pos?: [number, number, number];
+  rot?: [number, number, number];          // degrés, ordre YXZ comme les objets
+  scale?: number;                          // uniforme
+  pivot?: [number, number, number];        // centre de rotation et d'échelle, dans le repère du parent
+  hidden?: boolean;
+  locked?: boolean;
+  material?: string;                       // matériau commun (remplace celui des objets ; le groupe le plus proche l'emporte)
+  color?: string;                          // couleur commune (couleur de départ des objets)
+  emissive?: number;                       // éclat commun (0 = éteint)
+  shadows?: boolean;                       // false : les membres ne projettent pas d'ombre
+  intensity?: number;                      // multiplicateur des lampes du groupe (1 = normal)
 }
 
 export interface LinkDef {
@@ -35,13 +56,14 @@ export interface Graph {
   links: LinkDef[];
   layout?: Record<string, [number, number]>;
   materials?: Record<string, MaterialDef>;   // matériaux personnalisés
+  groups?: Record<string, GroupDef>;         // groupes de la scène, dans l'ordre d'affichage de l'arbre
 }
 
 // ─── Timeline compilée ─────────────────────────────────────────
 export type KeyValue = number | number[] | string | boolean;
 export interface Key { t: number; v: KeyValue; ease?: Ease; step?: boolean }
 
-export type EntityKind = 'object' | 'light' | 'env' | 'camera';
+export type EntityKind = 'object' | 'light' | 'env' | 'camera' | 'group';
 export interface EntityDef {
   id: string;
   kind: EntityKind;
@@ -49,6 +71,7 @@ export interface EntityDef {
   createdAt: number;
   // propriétés fixes (forme, matériau, type de lumière…)
   fixed: Record<string, Scalar>;
+  group?: string;       // groupe contenant l'entité (ou groupe parent, pour un groupe)
 }
 
 export interface Exec {
@@ -65,6 +88,7 @@ export interface Problem {
   msg: string;
   nodeId?: string;
   linkId?: string;
+  groupId?: string;
   fatal?: boolean;   // empêche la compilation
 }
 

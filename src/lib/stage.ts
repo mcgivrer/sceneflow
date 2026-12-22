@@ -16,7 +16,9 @@ import { PostChain } from './post';
 import { GroundMirror, WXU, patchWeather } from './wxsurface';
 import { blendLooks } from './looks';
 import type { GizmoMode, GizmoSpace, Snap } from './gizmo';
-import { entityStates, transformStates } from './edit';
+import { coveredBy, entityStates, transformStates } from './edit';
+import { groupStates } from './groups';
+import type { GroupState } from './groups';
 import type { EntState, Gesture } from './edit';
 
 export type ViewMode = 'plan' | 'edit';
@@ -51,6 +53,7 @@ const srgb = (c: THREE.Color, v: number[]) => c.setRGB(v[0], v[1], v[2], THREE.S
 interface Ent {
   id: string; kind: string; group: THREE.Group; light?: THREE.Light; bulb?: THREE.Mesh; target?: THREE.Object3D;
   tintMeshes: THREE.Mesh[]; fixedTint: boolean; createdAt: number; live: boolean;
+  gid?: string; hidden: boolean; locked: boolean; noShadow: boolean;   // groupe et drapeaux (propres ou hérités)
 }
 
 export class Stage {
@@ -75,6 +78,8 @@ export class Stage {
   private camDrag: { x: number; y: number; pan: boolean } | null = null;
   private ray = new THREE.Raycaster();
   onPick?: (id: string | null, shift: boolean) => void;
+  /** Double-clic sur une entité (sélectionne son groupe). */
+  onDouble?: (id: string | null) => void;
   onRect?: (r: RectPx | null, ids: string[] | null, shift: boolean) => void;
   /** Renvoie false si le geste n'a rien écrit (l'aperçu est alors annulé). */
   onGesture?: (g: Gesture) => boolean;
@@ -117,6 +122,8 @@ export class Stage {
   private skyLow = false;
   private ents = new Map<string, Ent>();
   private root = new THREE.Group();
+  /** Transformation monde des groupes à l'instant affiché (recalculée à chaque image). */
+  private gs = new Map<string, GroupState>();
   private pmrem: THREE.PMREMGenerator;
   private envRT: THREE.WebGLRenderTarget | null = null;
   private envSig = ''; private envAt = 0;
@@ -261,12 +268,15 @@ export class Stage {
     this.preview.clear();
     for (const e of this.ents.values()) { this.root.remove(e.group); this.disposeGroup(e.group); if (e.light) this.root.remove(e.light); if (e.target) this.root.remove(e.target); }
     this.ents.clear();
+    this.gs = groupStates(tl, this.t);
     for (const def of Object.values(tl.entities)) {
+      const flags = { gid: def.group, hidden: def.fixed.hidden === true, locked: def.fixed.locked === true, noShadow: def.fixed.noShadow === true };
       if (def.kind === 'object') {
-        const { group, tintMeshes, fixedTint } = this.buildShape(String(def.fixed.shape), String(def.fixed.material));
+        const { group, tintMeshes, fixedTint } = this.buildShape(String(def.fixed.shape), String(def.fixed.material), isNum(def.fixed.emissive) ? def.fixed.emissive : undefined);
+        if (flags.noShadow) group.traverse((o) => { o.castShadow = false; });
         group.userData.entId = def.id;
         this.root.add(group);
-        this.ents.set(def.id, { id: def.id, kind: 'object', group, tintMeshes, fixedTint, createdAt: def.createdAt, live: false });
+        this.ents.set(def.id, { id: def.id, kind: 'object', group, tintMeshes, fixedTint, createdAt: def.createdAt, live: false, ...flags });
       } else if (def.kind === 'light') {
         const group = new THREE.Group();
         const kind = String(def.fixed.kind);
@@ -279,12 +289,12 @@ export class Stage {
         else light = new THREE.PointLight(0xffffff, 1, 0, 2);
         this.root.add(group, light);
         if (target) this.root.add(target);
-        this.ents.set(def.id, { id: def.id, kind: 'light', group, light, bulb, target, tintMeshes: [], fixedTint: false, createdAt: def.createdAt, live: false });
+        this.ents.set(def.id, { id: def.id, kind: 'light', group, light, bulb, target, tintMeshes: [], fixedTint: false, createdAt: def.createdAt, live: false, ...flags });
       }
     }
     this.rankShadowLights();
     this.applyMode();
-    this.selIds = this.selIds.filter((id) => this.ents.has(id));
+    this.selIds = this.selIds.filter((id) => this.known(id));
   }
 
   private shadowRank: string[] = [];
@@ -292,7 +302,7 @@ export class Stage {
   private rankShadowLights() {
     const peaks: [string, number][] = [];
     for (const e of this.ents.values()) {
-      if (!(e.light instanceof THREE.PointLight)) continue;
+      if (!(e.light instanceof THREE.PointLight) || e.hidden || e.noShadow) continue;
       let m = 0;
       for (const k of this.tl?.tracks[`${e.id}.intensity`] ?? []) if (isNum(k.v)) m = Math.max(m, k.v);
       peaks.push([e.id, m]);
@@ -337,12 +347,12 @@ export class Stage {
     return me;
   }
 
-  private buildShape(shape: string, matId: string) {
+  private buildShape(shape: string, matId: string, glow?: number) {
     const g = new THREE.Group();
     const tint: THREE.Mesh[] = [];
     const def = materialDef(matId);
     const body = (geo: THREE.BufferGeometry, y = 0, x = 0, z = 0) => {
-      const m = this.mesh(geo, this.bankMat(matId, '#8a95a5'));
+      const m = this.mesh(geo, this.bankMat(matId, '#8a95a5', glow));
       m.position.set(x, y, z); g.add(m); tint.push(m); return m;
     };
     const part = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, edges = false) => {
@@ -381,7 +391,7 @@ export class Stage {
         break;
       }
       case 'lamppost': {
-        const pole = this.mesh(new THREE.CylinderGeometry(0.05, 0.08, 3.3, 12), this.bankMat(matId === 'matte' ? 'metal' : matId, '#3b4250'));
+        const pole = this.mesh(new THREE.CylinderGeometry(0.05, 0.08, 3.3, 12), this.bankMat(matId === 'matte' ? 'metal' : matId, '#3b4250', glow));
         pole.position.y = 1.65; g.add(pole); tint.push(pole);
         part(new THREE.BoxGeometry(0.07, 0.07, 0.34), steel(), 0, 3.3, 0.15);
         const b = this.mesh(new THREE.SphereGeometry(0.11, 14, 10), new THREE.MeshStandardMaterial({ color: 0xffe2b0, emissive: 0xffc27a, emissiveIntensity: 3.2 }), { cast: false, recv: false, edges: false });
@@ -390,7 +400,7 @@ export class Stage {
       }
       case 'sign': {
         part(new THREE.CylinderGeometry(0.04, 0.05, 2.4, 10), steel(), 0, 1.2, 0);
-        const p = this.mesh(new THREE.BoxGeometry(1.6, 0.8, 0.08), this.bankMat(matId, '#ff3fa4', def.emissive ?? 1.4));
+        const p = this.mesh(new THREE.BoxGeometry(1.6, 0.8, 0.08), this.bankMat(matId, '#ff3fa4', glow ?? def.emissive ?? 1.4));
         p.position.set(0, 2.5, 0); g.add(p); tint.push(p);
         break;
       }
@@ -659,33 +669,35 @@ export class Stage {
     this.post.bloom = this.bloomOn;
     this.post.strength = (0.28 + wet * 0.12) * (1 + lookBloom * 0.8);
 
+    // groupes : une transformation monde par groupe et par image ; un groupe en cours de glisser impose son pivot et sa rotation
+    this.gs = tl ? groupStates(tl, t, this.preview) : new Map();
     // entités
     for (const e of this.ents.values()) {
       const tr = (p: string) => evalTrack(tl?.tracks[`${e.id}.${p}`], t);
+      const pv = this.preview.get(e.id), up = e.gid ? this.gs.get(e.gid) : undefined;     // l'aperçu d'un geste est déjà en coordonnées monde
       if (e.kind === 'object') {
         const s = tr('scale');
-        const pv = this.preview.get(e.id);
         const p = pv?.pos ?? tr('pos'), r = pv?.rot ?? tr('rot'), c = tr('color');
-        e.group.visible = isNum(s) && isVec(p) && s > 0.001;
+        e.group.visible = !e.hidden && isNum(s) && isVec(p) && s > 0.001;
         e.live = e.group.visible;
         if (!e.group.visible) continue;
         e.group.position.set(...(p as [number, number, number]));
         if (isVec(r)) e.group.rotation.set(r[0] * Math.PI / 180, r[1] * Math.PI / 180, r[2] * Math.PI / 180, 'YXZ');
-        e.group.scale.setScalar(s as number);
+        e.group.scale.setScalar((s as number) * (up?.sim.s ?? 1));
+        if (up && !pv) { this.toWorld(e.group.position, up); e.group.quaternion.premultiply(this.gq.set(...up.sim.q)); }
         if (isVec(c) && !e.fixedTint) for (const m of e.tintMeshes) this.tint(m, c);
       } else {
-        const pv = this.preview.get(e.id);
-        const inten = num(tr('intensity'), 0), p = pv?.pos ?? tr('pos'), c = col(tr('color'), [1, 0.8, 0.5]), a = pv?.aim ?? tr('aim');
+        const inten = num(tr('intensity'), 0) * (up?.dim ?? 1), p = pv?.pos ?? tr('pos'), c = col(tr('color'), [1, 0.8, 0.5]), a = pv?.aim ?? tr('aim');
         const l = e.light!;
-        const live = isVec(p) && t >= e.createdAt - 1e-6;
+        const live = !e.hidden && isVec(p) && t >= e.createdAt - 1e-6;
         l.visible = live; e.live = live;
         if (!live) { e.group.visible = false; continue; }
         const pp = p as number[];
-        l.position.set(pp[0], pp[1], pp[2]); e.group.position.copy(l.position);
+        l.position.set(pp[0], pp[1], pp[2]); if (up && !pv) this.toWorld(l.position, up); e.group.position.copy(l.position);
         srgb(l.color, this.mode === 'shadow' ? [1, 1, 1] : c);
         const k = l instanceof THREE.SpotLight ? SPOT_SCALE : l instanceof THREE.DirectionalLight ? 1 : LIGHT_SCALE;
         l.intensity = inten * k;
-        if (e.target && isVec(a)) e.target.position.set(a[0], a[1], a[2]);
+        if (e.target && isVec(a)) { e.target.position.set(a[0], a[1], a[2]); if (up && !pv) this.toWorld(e.target.position, up); }
         e.group.visible = this.mode !== 'wire' && inten > 0.05;
         const bm = e.bulb!.material as THREE.MeshBasicMaterial;
         srgb(bm.color, c); bm.color.multiplyScalar(Math.min(3, 0.5 + inten * 0.25));
@@ -693,6 +705,9 @@ export class Stage {
       }
     }
   }
+  private gq = new THREE.Quaternion();
+  /** Point du repère d'un groupe → monde (sur place). */
+  private toWorld(v: THREE.Vector3, g: GroupState) { v.applyQuaternion(this.gq.set(...g.sim.q)).multiplyScalar(g.sim.s); v.x += g.sim.p[0]; v.y += g.sim.p[1]; v.z += g.sim.p[2]; }
 
   private tint(m: THREE.Mesh, c: number[]) {
     const v = m.userData.mats as MatVariants;
@@ -736,7 +751,7 @@ export class Stage {
   /** Recentre la vue d'édition sur des entités (touche F). */
   focus(ids: string[]) {
     const b = new THREE.Box3();
-    for (const id of ids) { const e = this.ents.get(id); if (e?.live) b.union(this.boxOf(e)); }
+    for (const id of ids) b.union(this.boxOfId(id));
     if (b.isEmpty()) return false;
     const c = b.getCenter(new THREE.Vector3()), r = b.getSize(new THREE.Vector3()).length() / 2;
     this.orbit.target = [c.x, c.y, c.z];
@@ -746,7 +761,15 @@ export class Stage {
   }
 
   // ─── Sélection et gizmo ──────────────────────────────────────
-  setSelection(ids: string[]) { this.selIds = ids.filter((i) => this.ents.has(i)); }
+  /** Entité affichable ou groupe de la timeline courante. */
+  private known(id: string) { return this.ents.has(id) || this.tl?.entities[id]?.kind === 'group'; }
+  setSelection(ids: string[]) { this.selIds = ids.filter((i) => this.known(i)); }
+  /** Boîte englobante d'une entité visible, ou de tout le contenu visible d'un groupe (vide sinon). */
+  private boxOfId(id: string): THREE.Box3 {
+    const e = this.ents.get(id); if (e) return e.live ? this.boxOf(e) : new THREE.Box3();
+    const b = new THREE.Box3(); if (this.tl) for (const x of this.ents.values()) if (x.live && coveredBy(this.tl, x.id, [id])) b.union(this.boxOf(x));
+    return b;
+  }
   setGizmo(mode: GizmoMode, space: GizmoSpace, snap: Snap) { this.gMode = mode; this.gSpace = space; this.gizmo.snap = snap; }
   private boxOf(e: Ent): THREE.Box3 {
     if (e.kind === 'light') return new THREE.Box3().setFromCenterAndSize(e.group.position, new THREE.Vector3(0.5, 0.5, 0.5));
@@ -762,17 +785,21 @@ export class Stage {
   }
   private drawOverlay(cam: THREE.PerspectiveCamera) {
     if (!this.overlay.children.length) this.overlay.add(this.selGroup, this.gizmo.group);
-    const live = this.selIds.map((id) => this.ents.get(id)).filter((e): e is Ent => !!e && e.live);
+    // le contenu d'un groupe sélectionné n'est pas entouré une seconde fois : le cadre du groupe suffit
+    const live = this.selIds.filter((id) => !this.tl || !coveredBy(this.tl, id, this.selIds)).map((id) => ({ id, box: this.boxOfId(id) })).filter((x) => !x.box.isEmpty());
     this.outlines.forEach((l) => (l.visible = false));
-    live.forEach((e, i) => {
-      const l = this.outlineAt(i), b = this.boxOf(e); const sz = b.getSize(new THREE.Vector3()).addScalar(0.08);
-      l.visible = true; b.getCenter(l.position); l.scale.copy(sz);
+    live.forEach((x, i) => {
+      const l = this.outlineAt(i), grp = !this.ents.has(x.id); const sz = x.box.getSize(new THREE.Vector3()).addScalar(grp ? 0.24 : 0.08);
+      (l.material as THREE.LineBasicMaterial).color.setHex(grp ? 0xffd166 : 0x7dfcff);
+      l.visible = true; x.box.getCenter(l.position); l.scale.copy(sz);
     });
-    // gizmo : pivot au centre de la sélection, repère local = premier objet
-    if (live.length && this.gMode !== 'select') {
-      const c = new THREE.Vector3(); live.forEach((e) => c.add(e.group.position)); c.multiplyScalar(1 / live.length);
-      const first = live[0];
-      this.gizmo.place(this.gMode, this.gSpace, [c.x, c.y, c.z], first.kind === 'object' ? first.group.quaternion : null);
+    // gizmo : pivot au centre de la sélection (pivot du groupe pour un groupe), repère local = premier élément ; rien si tout est verrouillé
+    const free = this.selIds.filter((id) => this.known(id) && !this.lockedId(id) && !(this.tl && coveredBy(this.tl, id, this.selIds)) && (this.ents.get(id)?.live ?? true));
+    if (free.length && this.gMode !== 'select') {
+      const at = (id: string) => { const e = this.ents.get(id); return e ? e.group.position : new THREE.Vector3(...(this.gs.get(id)?.pivot ?? [0, 0, 0])); };
+      const c = new THREE.Vector3(); free.forEach((id) => c.add(at(id))); c.multiplyScalar(1 / free.length);
+      const first = this.ents.get(free[0]), gq = this.gs.get(free[0])?.sim.q;
+      this.gizmo.place(this.gMode, this.gSpace, [c.x, c.y, c.z], first ? (first.kind === 'object' ? first.group.quaternion : null) : gq ? new THREE.Quaternion(...gq) : null);
     } else if (!this.gizmo.dragging) this.gizmo.place('select', 'world', null, null);
     this.gizmo.update(cam, this.h);
     const ac = this.renderer.autoClear;
@@ -780,11 +807,13 @@ export class Stage {
     this.renderer.render(this.overlay, cam);
     this.renderer.autoClear = ac;
   }
-  /** Position écran (px CSS dans le canvas) du centre d'une entité, ou null si hors champ. */
+  /** Verrouillé (l'entité ou le groupe, directement ou par un groupe parent) : ni clic, ni gizmo. */
+  private lockedId(id: string): boolean { return this.tl?.entities[id]?.fixed.locked === true; }
+  /** Position écran (px CSS dans le canvas) du centre d'une entité ou d'un groupe, ou null si hors champ. */
   screenOf(id: string): { x: number; y: number } | null {
-    const e = this.ents.get(id); if (!e?.live) return null;
+    const box = this.boxOfId(id); if (box.isEmpty()) return null;
     this.cam.updateMatrixWorld();
-    const v = this.boxOf(e).getCenter(new THREE.Vector3()).project(this.cam);
+    const v = box.getCenter(new THREE.Vector3()).project(this.cam);
     if (v.z > 1 || v.z < -1) return null;
     return { x: ((v.x + 1) / 2) * this.w, y: ((1 - v.y) / 2) * this.h };
   }
@@ -799,7 +828,7 @@ export class Stage {
   pickAt(ndc: THREE.Vector2): string | null {
     const cam = this.cam; cam.updateMatrixWorld(); this.ray.setFromCamera(ndc, cam);
     let best: string | null = null, bd = Infinity;
-    const objs = [...this.ents.values()].filter((e) => e.kind === 'object' && e.live).map((e) => e.group);
+    const objs = [...this.ents.values()].filter((e) => e.kind === 'object' && e.live && !e.locked).map((e) => e.group);
     for (const h of this.ray.intersectObjects(objs, true)) {
       if (!this.visibleChain(h.object) || (h.object as THREE.Line).isLine) continue;
       let o: THREE.Object3D | null = h.object; while (o && !o.userData.entId) o = o.parent;
@@ -807,7 +836,7 @@ export class Stage {
       break;
     }
     for (const e of this.ents.values()) {
-      if (e.kind !== 'light' || !e.live) continue;
+      if (e.kind !== 'light' || !e.live || e.locked) continue;
       const p = e.group.position, d = p.distanceTo(cam.position);
       if (this.ray.ray.distanceToPoint(p) < Math.max(0.35, d * 0.025) && d - 0.5 < bd) { bd = d - 0.5; best = e.id; }
     }
@@ -815,7 +844,7 @@ export class Stage {
   }
   private rectIds(r: RectPx): string[] {
     const out: string[] = [];
-    for (const e of this.ents.values()) { const s = this.screenOf(e.id); if (s && s.x >= Math.min(r.x0, r.x1) && s.x <= Math.max(r.x0, r.x1) && s.y >= Math.min(r.y0, r.y1) && s.y <= Math.max(r.y0, r.y1)) out.push(e.id); }
+    for (const e of this.ents.values()) { const s = e.locked ? null : this.screenOf(e.id); if (s && s.x >= Math.min(r.x0, r.x1) && s.x <= Math.max(r.x0, r.x1) && s.y >= Math.min(r.y0, r.y1) && s.y <= Math.max(r.y0, r.y1)) out.push(e.id); }
     return out;
   }
   private bindInput() {
@@ -830,7 +859,7 @@ export class Stage {
       if (ev.button === 0) {
         const hd = this.selIds.length && this.tl ? this.gizmo.pick(this.ndc(ev), this.cam) : null;
         if (hd && this.tl) {
-          const base = entityStates(this.tl, this.t, this.selIds);
+          const base = entityStates(this.tl, this.t, this.selIds.filter((id) => !this.lockedId(id)));
           if (base.length && this.gizmo.begin(hd, this.ndc(ev), this.cam, base.length)) { this.gBase = base; this.gLast = null; return; }
         }
         this.press = { x: p.x, y: p.y, shift: ev.shiftKey, rect: false };
@@ -887,6 +916,7 @@ export class Stage {
       }
       this.camDrag = null;
     });
+    el.addEventListener('dblclick', (ev) => { if (ev.button === 0) this.onDouble?.(this.pickAt(this.ndc(ev))); });
     el.addEventListener('pointercancel', () => { this.gizmo.cancel(); this.gBase = null; this.preview.clear(); this.press = null; this.camDrag = null; this.onRect?.(null, null, false); });
     el.addEventListener('wheel', (ev) => {
       ev.preventDefault();

@@ -4,10 +4,11 @@
   import { nanoStatus } from './lib/nano';
   import type { NanoState } from './lib/nano';
   import IntentBar from './components/IntentBar.svelte';
+  import IconButton from './components/IconButton.svelte';
   import DockArea from './components/DockArea.svelte';
   import { layout } from './lib/layout.svelte';
   import { createHosts, mountHosts } from './lib/hosts';
-  import { SECTION_VIEWS } from './lib/dock';
+  import { SECTION_VIEWS, VIEW_ICONS } from './lib/dock';
   import type { ViewId } from './lib/dock';
   import { NARROW_PX } from './lib/accordion';
 
@@ -58,25 +59,25 @@
     <IntentBar />
     <span class="dim sv">{app.saveState}</span>
     <span class="chip" title="Gemini Nano (Prompt API)">{nano === 'absent' || nano === 'unavailable' ? 'Nano : mode démo' : 'Nano : ' + nano}</span>
-    <button class="big" disabled={!app.canUndo} onclick={() => app.undo()} title="Annuler (Ctrl+Z)">↶</button>
-    <button class="big" disabled={!app.canRedo} onclick={() => app.redo()} title="Rétablir (Ctrl+Y)">↷</button>
-    <button class="big" class:on={app.runView} onclick={() => (app.runView = !app.runView)} title="Vue exécution : état des nœuds selon la tête de lecture">Exécution</button>
+    <IconButton icon="undo" disabled={!app.canUndo} onclick={() => app.undo()} />
+    <IconButton icon="redo" disabled={!app.canRedo} onclick={() => app.redo()} />
+    <IconButton icon="run-view" pressed={app.runView} onclick={() => (app.runView = !app.runView)} />
     <div class="lay">
-      <button class="big" class:on={showLayout} onclick={() => (showLayout = !showLayout)} aria-expanded={showLayout} title="Afficher, replier ou réinitialiser les vues">Disposition</button>
+      <IconButton icon="layout" active={showLayout} aria-expanded={showLayout} onclick={() => (showLayout = !showLayout)} />
       {#if showLayout}
         <div class="laypop hud" role="group" aria-label="Disposition des vues">
           {#each folds as [k, label, vs]}<label><input type="checkbox" checked={isOn(vs)} onchange={(e) => setOn(vs, e.currentTarget.checked)} /> {label}</label>{/each}
           <label><input type="checkbox" checked={layout.d.autoProblems} onchange={(e) => { layout.d.autoProblems = e.currentTarget.checked; layout.save(); }} /> Ouvrir Problèmes si une erreur apparaît</label>
-          <button onclick={() => { layout.reset(); }}>Réinitialiser la disposition</button>
+          <div class="rl"><IconButton icon="reset-layout" label="Réinitialiser la disposition" onclick={() => { layout.reset(); }} /></div>
           <p class="dim">Séparateurs : glisser, flèches, double-clic = taille par défaut. Poignée ⠿ d'une vue : glisser pour l'ancrer, ou menu « Déplacer vers ».</p>
         </div>
       {/if}
     </div>
-    <button class="big" onclick={() => app.resetExample()} title="Recharger le scénario d'exemple">Exemple</button>
+    <IconButton icon="example" onclick={() => app.resetExample()} />
   </header>
 
   <div class="folds" role="group" aria-label="Afficher / replier les panneaux">
-    {#each folds as [k, label, vs]}<button class:on={isOn(vs)} onclick={() => setOn(vs, !isOn(vs))} aria-pressed={isOn(vs)}>{isOn(vs) ? '▾' : '▸'} {label}</button>{/each}
+    {#each folds as [k, label, vs]}<IconButton icon={VIEW_ICONS[vs[0]]} text={label} label={label} tip={k === 'panel' ? 'Panneaux : Inspecteur, Matériaux, DSL, Problèmes' : undefined} pressed={isOn(vs)} onclick={() => setOn(vs, !isOn(vs))} />{/each}
   </div>
 
   <DockArea />
@@ -86,6 +87,7 @@
 <style>
   .app { height: 100%; display: grid; gap: 0; padding: 8px; grid-template-columns: minmax(0, 1fr); grid-template-rows: 62px minmax(0, 1fr); grid-template-areas: 'top' 'dock'; }
   .lay { position: relative; } .laypop { position: absolute; right: 0; top: 52px; z-index: 40; padding: 10px 12px; display: grid; gap: 6px; width: 280px; }
+  .rl { display: flex; justify-content: flex-end; }
   .laypop label { display: flex; gap: 8px; align-items: center; min-height: 32px; } .laypop p { margin: 0; font-size: 11px; }
   .top { grid-area: top; z-index: 30; height: 54px; align-self: start; display: flex; align-items: center; gap: 10px; padding: 0 12px; }
   .logo { letter-spacing: .24em; font-weight: 700; color: var(--text); } .logo b { color: var(--accent); }
@@ -97,7 +99,7 @@
     :global(body) { overflow: auto; }
     .app { height: auto; min-height: 100%; gap: 8px; grid-template-rows: none; grid-template-areas: 'top' 'folds' 'dock'; }
     .lay { display: none !important; }
-    .folds { grid-area: folds; display: flex; gap: 6px; overflow-x: auto; } .folds button { min-height: 44px; white-space: nowrap; }
+    .folds { grid-area: folds; display: flex; gap: 6px; flex-wrap: wrap; }
     .top { flex-wrap: wrap; padding: 6px 10px; height: auto; }
   }
 </style>

@@ -20,12 +20,12 @@ with sync_playwright() as p:
     g.click(); W(250)
     check('bouton occupé: aria-busy', g.get_attribute('aria-busy')=='true')
     check('bouton désactivé (pas de double envoi)', g.is_disabled())
-    check('libellé « Génération… »', 'Génération…' in g.inner_text(), g.inner_text())
+    check('nom accessible « Génération… » pendant l\'appel (bouton-icône)', g.get_attribute('aria-label')=='Génération…', str(g.get_attribute('aria-label')))
     check('animation de balayage active', pg.evaluate("getComputedStyle(document.querySelector('button.gen.busy'),'::after').animationName").endswith('sweep'))
     check('bouton Annuler visible', pg.locator('.ib button.cancel').count()==1)
     pg.screenshot(path=SH+'lay_generer_en_cours.png', clip={'x':900,'y':760,'width':700,'height':200}) if False else pg.screenshot(path=SH+'lay_generer_en_cours.png')
     pg.click('.ib button.cancel'); W(300)
-    check('annulation : retour à l\'état normal', g.get_attribute('aria-busy')=='false' and not g.is_disabled() and 'Générer' in g.inner_text())
+    check('annulation : retour à l\'état normal', g.get_attribute('aria-busy')=='false' and not g.is_disabled() and g.get_attribute('aria-label')=='Générer')
     check('annulation : graphe non modifié', pg.evaluate("__app.graph.nodes.length")==n0 and pg.evaluate("__app.graph.scenario")==title0)
     check('message d\'annulation lisible', 'annulée' in pg.locator('.ib .sr').inner_text())
     # Échap annule aussi
@@ -37,10 +37,10 @@ with sync_playwright() as p:
     check('graphe remplacé après succès', pg.evaluate("__app.graph.scenario")!=title0 or pg.evaluate("__app.graph.nodes.length")!=n0)
     # retouche : même traitement
     r=pg.locator('button.gen').nth(1); r.click(); W(250)
-    check('retouche : état occupé', r.get_attribute('aria-busy')=='true' and 'Retouche…' in r.inner_text())
+    check('retouche : état occupé', r.get_attribute('aria-busy')=='true' and r.get_attribute('aria-label')=='Retouche…')
     pg.wait_for_function("document.querySelectorAll('button.gen')[1].getAttribute('aria-busy')==='false'", timeout=15000)
     # reduced motion
-    pg2=ctx.new_page(); pg2.emulate_media(reduced_motion='reduce'); pg2.goto('file://'+ROOT+'/dist/index.html?debug'); pg2.wait_for_timeout(1500)
+    pg2=ctx.new_page(); pg2.emulate_media(reduced_motion='reduce'); pg2.goto('file://'+ROOT+'/dist/index.html?debug&demoms=3000'); pg2.wait_for_timeout(1500)
     pg2.fill('.ib .q','une ruelle de nuit'); pg2.locator('button.gen').first.click(); pg2.wait_for_timeout(250)
     check('prefers-reduced-motion : pas d\'animation', pg2.evaluate("getComputedStyle(document.querySelector('button.gen.busy'),'::after').animationName")=='none')
     pg2.close()
@@ -65,7 +65,7 @@ with sync_playwright() as p:
     pg.click('button.help'); W(200); pg.mouse.click(10,500); W(300); check('clic extérieur ferme l\'aide', pg.locator('[role=dialog]').count()==0)
     pg.click('button.help'); W(200); pg.locator('[role=dialog] .mini').first.click(); W(300)
     check('exemple de l\'aide copié dans la zone', len(pg.input_value('.ib .q'))>20)
-    pg.click('button:has-text("Historique")'); W(300); pg.screenshot(path=SH+'lay_historique.png'); check('historique listé', pg.locator('.hp .mini').count()>=1); pg.click('button:has-text("Historique")')
+    pg.click('button[aria-label="Historique"]'); W(300); pg.screenshot(path=SH+'lay_historique.png'); check('historique listé', pg.locator('.hp .mini').count()>=1); pg.click('button[aria-label="Historique"]')
 
     # ---- 2. séparateurs
     pg.screenshot(path=SH+'lay_defaut.png')
@@ -100,11 +100,11 @@ with sync_playwright() as p:
     pg.evaluate("localStorage.setItem('sceneflow.layout.v3','{oups')"); pg.reload(); pg.wait_for_timeout(1500); check('stockage corrompu : défaut sans erreur', abs(rw()-430)<2)
     # réinitialiser
     b3=pg.locator('.dockarea > .split.v > .sp .spl').first.bounding_box(); pg.mouse.move(b3['x']+20,b3['y']+4); pg.mouse.down(); pg.mouse.move(b3['x']+20,b3['y']-100,steps=4); pg.mouse.up(); W(300)
-    pg.click('button:has-text("Disposition")'); W(200); pg.screenshot(path=SH+'lay_menu_disposition.png')
-    pg.click('button:has-text("Réinitialiser la disposition")'); W(400); check('réinitialiser la disposition', abs(th()-210)<2, f'{th():.0f}')
+    pg.click('button[aria-label="Disposition"]'); W(200); pg.screenshot(path=SH+'lay_menu_disposition.png')
+    pg.click('button[aria-label="Réinitialiser la disposition"]'); W(400); check('réinitialiser la disposition', abs(th()-210)<2, f'{th():.0f}')
     # repli
     pg.locator('.laypop label:has-text("Timeline") input').uncheck(); W(300); check('repli de la timeline', pg.locator('[data-zone=tl]').count()==0)
-    pg.locator('.laypop label:has-text("Timeline") input').check(); pg.click('button:has-text("Disposition")'); W(300)
+    pg.locator('.laypop label:has-text("Timeline") input').check(); pg.click('button[aria-label="Disposition"]'); W(300)
     # ---- 3. panneau flottant
     ncv=pg.evaluate("document.querySelectorAll('.cv canvas').length")
     pg.evaluate("__app.t=6; __app.select(null); __app.gizmoMode='move'"); W(400)

@@ -3,6 +3,9 @@
   import { app } from '../lib/app.svelte';
   import { graphToYaml, graphToJson, parseDsl, DSL_SCHEMA, INTENT_SCHEMA, OPS_SCHEMA } from '../lib/dsl';
   import { copyText } from '../lib/clipboard';
+  import IconButton from './IconButton.svelte';
+  import Icon from './Icon.svelte';
+  import { tip } from '../lib/tooltip';
 
   let fmt = $state<'yaml' | 'json' | 'schema'>('yaml');
   let schemaSel = $state<'intent' | 'ops' | 'dsl'>('intent');
@@ -57,23 +60,23 @@
 <div class="dsl" bind:this={root}>
   <div class="row">
     <div class="seg">
-      <button class:on={fmt === 'yaml'} onclick={() => (fmt = 'yaml')}>YAML</button>
-      <button class:on={fmt === 'json'} onclick={() => (fmt = 'json')}>JSON</button>
-      <button class:on={fmt === 'schema'} onclick={() => (fmt = 'schema')}>Schémas</button>
+      <button class:on={fmt === 'yaml'} aria-pressed={fmt === 'yaml'} onclick={() => (fmt = 'yaml')}>YAML</button>
+      <button class:on={fmt === 'json'} aria-pressed={fmt === 'json'} onclick={() => (fmt = 'json')}>JSON</button>
+      <button class:on={fmt === 'schema'} aria-pressed={fmt === 'schema'} onclick={() => (fmt = 'schema')}>Schémas</button>
     </div>
     <div class="grow"></div>
     {#if fmt === 'schema'}
-      <button onclick={() => copy(schemaText)}>Copier le schéma</button>
+      <IconButton icon="copy" label="Copier le schéma" tip="Copier le schéma sélectionné" onclick={() => copy(schemaText)} />
     {:else}
-      <label class="file"><input type="file" accept=".yaml,.yml,.json,.txt" onchange={openFile} />Ouvrir…</label>
-      <button class="primary" onclick={() => copy(text)}>Copier {fmt === 'json' ? 'JSON' : 'YAML'}</button>
+      <label class="file" use:tip={{ text: 'Ouvrir un fichier de scène (YAML ou JSON)' }}><input type="file" accept=".yaml,.yml,.json,.txt" onchange={openFile} aria-label="Ouvrir un fichier de scène" /><Icon name="open" size={18} /></label>
+      <IconButton icon="copy" primary label={fmt === 'json' ? 'Copier le JSON' : 'Copier le YAML'} tip={fmt === 'json' ? 'Copier le JSON dans le presse-papiers' : 'Copier le YAML dans le presse-papiers'} onclick={() => copy(text)} />
     {/if}
   </div>
   {#if fmt === 'schema'}
     <div class="seg">
-      <button class:on={schemaSel === 'intent'} onclick={() => (schemaSel = 'intent')}>Intention (Nano)</button>
-      <button class:on={schemaSel === 'ops'} onclick={() => (schemaSel = 'ops')}>Retouches (Nano)</button>
-      <button class:on={schemaSel === 'dsl'} onclick={() => (schemaSel = 'dsl')}>DSL complet</button>
+      <button class:on={schemaSel === 'intent'} aria-pressed={schemaSel === 'intent'} onclick={() => (schemaSel = 'intent')}>Intention (Nano)</button>
+      <button class:on={schemaSel === 'ops'} aria-pressed={schemaSel === 'ops'} onclick={() => (schemaSel = 'ops')}>Retouches (Nano)</button>
+      <button class:on={schemaSel === 'dsl'} aria-pressed={schemaSel === 'dsl'} onclick={() => (schemaSel = 'dsl')}>DSL complet</button>
     </div>
     <textarea readonly value={schemaText} spellcheck="false"></textarea>
     <p class="dim hint">Passé tel quel (objet) à session.prompt(texte, {'{'}responseConstraint{'}'}). Aucun champ ne porte de code JS.</p>
@@ -94,6 +97,8 @@
   textarea { flex: 1; min-height: 140px; font-size: 12px; overflow: auto; }
   .hint { font-size: 11px; margin: 0; }
   .errs { margin: 0; padding: 6px 6px 6px 22px; background: rgba(255, 107, 122, .1); border: 1px solid var(--err); color: var(--err); font-size: 12px; max-height: 90px; overflow: auto; }
-  .file { position: relative; display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; border: 1px solid var(--line2); border-radius: 3px; cursor: pointer; background: var(--panel2); }
+  .file { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--line2); border-radius: 3px; cursor: pointer; background: #090e14; }
+  .file:hover, .file:focus-within { border-color: var(--accent); color: #fff; }
+  @media (pointer: coarse) { .file { width: 44px; height: 44px; } }
   .file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
 </style>

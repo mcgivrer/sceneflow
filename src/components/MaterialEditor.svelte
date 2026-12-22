@@ -3,6 +3,7 @@
   import { MATERIAL_BANK, FAMILIES, BUMP_KINDS, BUMP_LABELS, materialDef } from '../lib/materials';
   import type { MaterialDef, BumpKind } from '../lib/materials';
   import { previewUrl } from '../lib/matpreview';
+  import IconButton from './IconButton.svelte';
 
   let { value, color, onpick }: { value: string; color?: string; onpick: (id: string) => void } = $props();
   const custom = $derived(Object.values(app.graph.materials ?? {}));
@@ -63,14 +64,15 @@
       <label class="fld"><span>Relief procédural</span>
         <select value={cur.bump ?? 'none'} onchange={(e) => edit('bump', (e.currentTarget.value === 'none' ? undefined : e.currentTarget.value) as BumpKind | undefined)}>
           {#each BUMP_KINDS as b}<option value={b}>{BUMP_LABELS[b]}</option>{/each}</select></label>
-      <button onclick={remove}>Supprimer ce matériau perso</button>
+      <div class="act"><IconButton icon="delete" label="Supprimer ce matériau perso" tip="Supprimer ce matériau perso" onclick={remove} /></div>
     </div>
   {:else}
-    <button onclick={personalize}>Personnaliser une copie…</button>
+    <div class="act"><IconButton icon="customize" onclick={personalize} /></div>
   {/if}
 </div>
 
 <style>
+  .act { display: flex; justify-content: flex-end; }
   .me { display: grid; gap: 8px; }
   .fams { display: flex; flex-wrap: wrap; gap: 4px; } .mini { min-height: 30px; padding: 2px 8px; font-size: 11px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 6px; max-height: 190px; overflow: auto; }

@@ -3,10 +3,13 @@
 import { clamp, clampRect, defaultFloat, normalizeLayout, resizeRect } from './layout';
 import type { FloatRect, Layout } from './layout';
 import { DEFAULT_ACC, MIN_BODY, SEC_IDS } from './accordion';
+import type { IconId } from './icons';
 
 export type ViewId = 'pal' | 'graph' | 'vp' | 'tl' | 'inspect' | 'mat' | 'dsl' | 'problems';
 export const VIEW_IDS: ViewId[] = ['pal', 'graph', 'vp', 'inspect', 'mat', 'dsl', 'problems', 'tl'];
 export const VIEW_LABELS: Record<ViewId, string> = { pal: 'Palette', graph: 'Graphe', vp: 'Vue 3D', tl: 'Timeline', inspect: 'Inspecteur', mat: 'Matériaux', dsl: 'DSL', problems: 'Problèmes' };
+/** Icône de chaque vue (jeu d'icônes : en-têtes de section, bascules de la vue étroite). */
+export const VIEW_ICONS: Record<ViewId, IconId> = { pal: 'view-palette', graph: 'view-graph', vp: 'view-3d', tl: 'view-timeline', inspect: 'view-inspector', mat: 'view-materials', dsl: 'view-dsl', problems: 'view-problems' };
 export const SECTION_VIEWS: ViewId[] = ['inspect', 'mat', 'dsl', 'problems'];
 export const isView = (x: unknown): x is ViewId => VIEW_IDS.includes(x as ViewId);
 export type Side = 'left' | 'right' | 'top' | 'bottom';

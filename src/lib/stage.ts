@@ -1,9 +1,5 @@
 // Moteur 3D autonome (three.js) piloté par evalTrack(t) sur la Timeline.
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { KeyValue, Timeline } from './types';
 import { evalTrack, hashStr, isNum, mulberry32, isVec, lightning, strikeAt, TIME_PRESETS, WEATHER_PRESETS } from './tracks';
 import { ATMO_K, BOLT_V, GroundSim, PathSim, WIND_GUST, boltStrike, dirOf, fogColor, moonPhase, skyColors, skyElevation, windSpeed, windTheta } from './skysim';
@@ -16,6 +12,7 @@ import { buildExtraDecor } from './decor';
 import type { DecorKit } from './decor';
 import { Gizmo } from './gizmo';
 import { LookPass } from './lookpass';
+import { PostChain } from './post';
 import { blendLooks } from './looks';
 import type { GizmoMode, GizmoSpace, Snap } from './gizmo';
 import { entityStates, transformStates } from './edit';
@@ -63,7 +60,6 @@ export class Stage {
   viewMode: ViewMode = 'plan';
   private orbit: EditCamState = { target: [0, 1, 0], dist: 14, yaw: 0.6, pitch: 0.4, fov: 45 };
   private editReady = false;
-  private renderPass!: RenderPass;
   private look = new LookPass();
   /** Aperçu de l'ambiance dans la vue d'édition (toujours active dans la vue du plan). */
   lookInEdit = true;
@@ -83,8 +79,7 @@ export class Stage {
   onGesture?: (g: Gesture) => boolean;
   onEditCam?: (s: EditCamState) => void;
   onNeedEdit?: () => void;
-  private composer!: EffectComposer;
-  private bloomPass!: UnrealBloomPass;
+  private post!: PostChain;
   private raf = 0;
   private ro: ResizeObserver;
   private disposed = false;
@@ -165,7 +160,7 @@ export class Stage {
     this.bolt = makeBolt(BOLT_V);
     this.scene.add(this.bolt.mesh);
 
-    this.buildComposer();
+    this.post = new PostChain(this.renderer);
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
     this.resize();
@@ -187,25 +182,14 @@ export class Stage {
     this.wind = new PathSim((t) => { const b = at('wind', t, 1.5), s = windSpeed(b, 0.2 + 0.3 * Math.min(1, Math.max(0, (b - 1.5) / 16.5)), t, ph), a = windTheta(th0, t); return [Math.cos(a) * s, Math.sin(a) * s]; });
   }
 
-  private buildComposer() {
-    const rt = new THREE.WebGLRenderTarget(this.w, this.h, { type: THREE.HalfFloatType, samples: 4 });
-    this.composer = new EffectComposer(this.renderer, rt);
-    this.renderPass = new RenderPass(this.scene, this.camera);
-    this.composer.addPass(this.renderPass);
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(this.w, this.h), 0.32, 0.5, 1.0);
-    this.composer.addPass(this.bloomPass);
-    this.composer.addPass(new OutputPass());
-    this.composer.addPass(this.look.pass);
-  }
-
   resize() {
     const w = Math.max(2, this.host.clientWidth), h = Math.max(2, this.host.clientHeight);
     this.w = w; this.h = h;
     // pixel ratio relu à chaque redimensionnement (changement d'écran, zoom du navigateur)
     const pr = Math.min(window.devicePixelRatio || 1, 1.5);
-    if (this.renderer.getPixelRatio() !== pr) { this.renderer.setPixelRatio(pr); this.composer?.setPixelRatio(pr); }
+    if (this.renderer.getPixelRatio() !== pr) this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
-    this.composer?.setSize(w, h);
+    this.post?.setSize(w * pr, h * pr);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     this.editCam.aspect = w / h; this.editCam.updateProjectionMatrix();
     this.look.setSize(w, h, this.renderer.getPixelRatio());
@@ -494,8 +478,7 @@ export class Stage {
     const t0 = performance.now();
     this.apply();
     const cam = this.cam;
-    this.renderPass.camera = cam;
-    this.composer.render();
+    this.post.render(this.scene, cam, this.look.pass);
     this.drawOverlay(cam);
     const dt = performance.now() - t0;
     this.fps = this.fps * 0.9 + (1000 / Math.max(1, dt)) * 0.1;
@@ -641,8 +624,8 @@ export class Stage {
     this.look.pass.enabled = lookOn;
     let lookBloom = 0;
     if (lookOn) { const lp = blendLooks(lf, lt, lm, this.w / this.h); this.look.set(lp, t); lookBloom = lp.bloom; }
-    this.bloomPass.enabled = this.bloomOn;
-    this.bloomPass.strength = (0.28 + wet * 0.12) * (1 + lookBloom * 0.8);
+    this.post.bloom = this.bloomOn;
+    this.post.strength = (0.28 + wet * 0.12) * (1 + lookBloom * 0.8);
 
     // entités
     for (const e of this.ents.values()) {
@@ -888,7 +871,7 @@ export class Stage {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
-    this.envRT?.dispose(); this.pmrem.dispose(); this.composer.dispose(); this.gizmo.dispose();
+    this.envRT?.dispose(); this.pmrem.dispose(); this.post.dispose(); this.gizmo.dispose();
     for (const o of [this.rainFx, this.snowFx]) { o.g.dispose(); (o.mesh.material as THREE.Material).dispose(); }
     this.bolt.g.dispose(); this.bolt.mat.dispose(); this.skyMat.dispose(); this.skyMat2.dispose();
     this.renderer.dispose();

@@ -15,6 +15,7 @@
 - **Scripts JS purs** `(t, d, i, rand, ctx) → valeurs`, évalués à la compilation (Web Worker, repli synchrone) et cuits en courbes.
 - **Gemini Nano** (API Prompt de Chrome) : *intention puis retouches*. Une sortie JSON contrainte par schéma est compilée en graphe ; Nano ne produit jamais de JavaScript. Un **mode démo** par mots-clés prend le relais quand l'API est absente.
 - **Rendu three.js** : modes trait, face, ombre, matériau, rendu ; ombres, éclairage d'environnement (PMREM), bloom, pluie, banque de 12 matériaux procéduraux.
+- **Post-traitement léger** (`src/lib/post.ts`) : une scène antialiasée ×4 résolue une seule fois, un bloom par pyramide (demi-résolution → 1/256) et une passe de sortie unique. Poids calés sur l'ancien `UnrealBloomPass` (écart moyen mesuré : environ 2/255 sur la scène d'exemple).
 
 ## Exemple de DSL
 

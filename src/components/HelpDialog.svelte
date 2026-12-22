@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { intent } from '../lib/intent.svelte';
+  import IconButton from './IconButton.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
   let box: HTMLDivElement;
@@ -36,7 +37,7 @@
 
 <div class="scrim" use:portal role="presentation" onpointerdown={(e) => { if (e.target === e.currentTarget) onclose(); }}>
   <div class="dlg hud" role="dialog" aria-modal="true" aria-labelledby="hlp-t" tabindex="-1" bind:this={box} onkeydown={key}>
-    <div class="hd"><h2 id="hlp-t" class="ttl">Aide · décrire une scène</h2><button class="big" onclick={onclose} aria-label="Fermer l'aide">✕</button></div>
+    <div class="hd"><h2 id="hlp-t" class="ttl">Aide · décrire une scène</h2><IconButton icon="close" label="Fermer l'aide" onclick={onclose} /></div>
     <p>Écris une phrase dans la zone du haut puis <b>Entrée</b> (ou <b>Générer</b>) : l'assistant produit une intention structurée (décor, heure, météo, objets du catalogue, mouvement de caméra) compilée en graphe. <b>Échap</b> annule une génération en cours.</p>
     <p>« <b>Retoucher</b> » applique la phrase comme petite opération sur le graphe actuel (ajouter un nœud, relier, régler). L'assistant n'écrit jamais de JavaScript. Sans Gemini Nano, le mode démo comprend des mots-clés.</p>
     <h3>Exemples de scènes</h3>

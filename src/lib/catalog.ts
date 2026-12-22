@@ -1,6 +1,7 @@
 import type { NodeKind, ParamValue } from './types';
 import { MATERIAL_BANK } from './materials';
 import { DEFAULT_LOOK, LOOK_IDS, LOOK_LABELS } from './looks';
+import type { IconId } from './icons';
 
 export type ParamKind = 'number' | 'vec3' | 'color' | 'select' | 'text' | 'bool' | 'target';
 export interface ParamSpec {
@@ -16,7 +17,6 @@ export type Category = 'flux' | 'scene' | 'action';
 export interface KindSpec {
   kind: NodeKind;
   label: string;
-  glyph: string;
   cat: Category;
   color: string;
   in: boolean;
@@ -65,31 +65,34 @@ return { intensity: 2.5 + Math.sin(t * 28) * 1.5 * rand() };`;
 const vec = (key: string, label: string, optional = false, hint?: string): ParamSpec =>
   ({ key, label, kind: 'vec3', step: 0.1, optional, hint });
 
+/** Icône d'un type de nœud (jeu d'icônes : `node-<type>`), à la place des anciens glyphes Unicode. */
+export const nodeIcon = (k: NodeKind): IconId => ('node-' + k) as IconId;
+
 export const KINDS: Record<NodeKind, KindSpec> = {
   start: {
-    kind: 'start', label: 'Start', glyph: '▶', cat: 'flux', color: '#5ee6a8', in: false, out: true,
+    kind: 'start', label: 'Start', cat: 'flux', color: '#5ee6a8', in: false, out: true,
     duration: null, doseOn: '—', params: [], defaults: {},
     help: 'Point d\'entrée unique du scénario (t = 0).'
   },
   end: {
-    kind: 'end', label: 'End', glyph: '■', cat: 'flux', color: '#ff6b7a', in: true, out: false,
+    kind: 'end', label: 'End', cat: 'flux', color: '#ff6b7a', in: true, out: false,
     duration: null, doseOn: '—', params: [], defaults: {},
     help: 'Fin unique. Chaque branche qui l\'atteint s\'arrête ; le scénario dure jusqu\'à la dernière.'
   },
   loop: {
-    kind: 'loop', label: 'Boucle', glyph: '↻', cat: 'flux', color: '#5ee6d0', in: true, out: true,
+    kind: 'loop', label: 'Boucle', cat: 'flux', color: '#5ee6d0', in: true, out: true,
     duration: null, doseOn: '—',
     params: [{ key: 'count', label: 'Itérations', kind: 'number', min: 0, max: 200, step: 1, hint: 'Expose i (0…) et done aux conditions et expressions.' }],
     defaults: { count: 3 },
     help: 'Compte ses passages : i = 0, 1, 2… Ses liens sortants utilisent les conditions !done (corps) et done (sortie).'
   },
   wait: {
-    kind: 'wait', label: 'Attente', glyph: '⏱', cat: 'flux', color: '#8fb3c9', in: true, out: true,
+    kind: 'wait', label: 'Attente', cat: 'flux', color: '#8fb3c9', in: true, out: true,
     duration: 1, doseOn: 'durée', params: [], defaults: {},
     help: 'Laisse passer le temps. Le poids entrant multiplie la durée.'
   },
   environment: {
-    kind: 'environment', label: 'Environnement', glyph: '◐', cat: 'scene', color: '#7aa8ff', in: true, out: true,
+    kind: 'environment', label: 'Environnement', cat: 'scene', color: '#7aa8ff', in: true, out: true,
     duration: 0, ease: true, doseOn: 'part de la transition',
     params: [
       { key: 'preset', label: 'Décor', kind: 'select', options: PRESETS },
@@ -105,7 +108,7 @@ export const KINDS: Record<NodeKind, KindSpec> = {
     help: 'Décor, heure, météo et saison. Avec une durée, la lumière du ciel, la météo et la saison font un fondu.'
   },
   object: {
-    kind: 'object', label: 'Objet', glyph: '◆', cat: 'scene', color: '#b18cff', in: true, out: true,
+    kind: 'object', label: 'Objet', cat: 'scene', color: '#b18cff', in: true, out: true,
     duration: 0, ease: true, doseOn: 'échelle',
     params: [
       { key: 'shape', label: 'Forme', kind: 'select', options: SHAPES },
@@ -119,7 +122,7 @@ export const KINDS: Record<NodeKind, KindSpec> = {
     help: 'Crée un objet. Dans une boucle, chaque passage crée une instance id#0, id#1… Une durée fait apparaître l\'objet en grandissant.'
   },
   light: {
-    kind: 'light', label: 'Lumière', glyph: '✦', cat: 'scene', color: '#ffd166', in: true, out: true,
+    kind: 'light', label: 'Lumière', cat: 'scene', color: '#ffd166', in: true, out: true,
     duration: 0, ease: true, doseOn: 'intensité',
     params: [
       { key: 'kind', label: 'Type', kind: 'select', options: LIGHT_KINDS },
@@ -132,7 +135,7 @@ export const KINDS: Record<NodeKind, KindSpec> = {
     help: 'Crée une lumière. Une durée la fait monter progressivement.'
   },
   camera: {
-    kind: 'camera', label: 'Caméra', glyph: '◎', cat: 'scene', color: '#4fd1ff', in: true, out: true,
+    kind: 'camera', label: 'Caméra', cat: 'scene', color: '#4fd1ff', in: true, out: true,
     duration: 0, ease: true, doseOn: 'part du mouvement (mélange)',
     params: [
       vec('pos', 'Position'),
@@ -144,7 +147,7 @@ export const KINDS: Record<NodeKind, KindSpec> = {
     help: 'Un plan. Durée 0 = coupe franche, sinon mouvement de caméra. Deux branches qui démarrent ensemble mélangent leurs mouvements selon leurs poids.'
   },
   animate: {
-    kind: 'animate', label: 'Animer', glyph: '➜', cat: 'action', color: '#ff9f5a', in: true, out: true,
+    kind: 'animate', label: 'Animer', cat: 'action', color: '#ff9f5a', in: true, out: true,
     duration: 2, ease: true, doseOn: 'part de l\'animation',
     params: [
       { key: 'target', label: 'Cible', kind: 'target', hint: 'Id d\'entité. « lamp » vise toutes les instances lamp#… ; dans une boucle, l\'instance de l\'itération courante (lamp#i) si elle existe déjà.' },
@@ -159,7 +162,7 @@ export const KINDS: Record<NodeKind, KindSpec> = {
     help: 'Anime une entité existante vers de nouvelles valeurs. Les champs vides restent inchangés.'
   },
   script: {
-    kind: 'script', label: 'Script JS', glyph: '{}', cat: 'action', color: '#c6f26e', in: true, out: true,
+    kind: 'script', label: 'Script JS', cat: 'action', color: '#c6f26e', in: true, out: true,
     duration: 2, doseOn: 'mélange avec la valeur courante',
     params: [{ key: 'target', label: 'Cible', kind: 'target' }],
     defaults: { target: '' },

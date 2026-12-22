@@ -23,7 +23,7 @@ function show(anchor: HTMLElement, text: string) {
   t.style.left = p.x + 'px'; t.style.top = p.y + 'px'; owner = anchor;
 }
 
-export interface TipParam { text: string; shortcut?: string; }
+export interface TipParam { text: string; shortcut?: string; /** pas d'infobulle à l'appui long (poignées de glisser, dont l'appui long est déjà un geste) */ noPress?: boolean; }
 /** Action Svelte : `use:tip={{ text: 'Déplacer', shortcut: 'W' }}`. */
 export function tip(node: HTMLElement, param: TipParam) {
   let p = param, timer: ReturnType<typeof setTimeout> | undefined, press: ReturnType<typeof setTimeout> | undefined, held = false, sx = 0, sy = 0;
@@ -36,6 +36,7 @@ export function tip(node: HTMLElement, param: TipParam) {
   const down = (e: PointerEvent) => {
     clearTimeout(timer);
     if (e.pointerType === 'mouse') { hide(); return; }
+    if (p.noPress) { hide(); return; }
     hide(); held = false; sx = e.clientX; sy = e.clientY; clearTimeout(press);
     press = setTimeout(() => { held = true; show(node, label()); clearTimeout(hideTimer); hideTimer = setTimeout(hide, 3000); }, 500);
   };

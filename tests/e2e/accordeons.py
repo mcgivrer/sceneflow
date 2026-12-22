@@ -142,7 +142,7 @@ with sync_playwright() as p:
     # Ouvrir dans Matériaux depuis l'inspecteur
     pg.evaluate("__app.select('hero')"); pg.wait_for_timeout(400)
     H(pg, 'mat').click(); pg.wait_for_timeout(200); check('(Matériaux refermé)', not exp(pg, 'mat'))
-    pg.locator('#accp-inspect button:has-text("Ouvrir dans Matériaux")').click(); pg.wait_for_timeout(400)
+    pg.locator('#accp-inspect button[aria-label="Ouvrir dans Matériaux"]').click(); pg.wait_for_timeout(400)
     check('« Ouvrir dans Matériaux » ouvre la section', exp(pg, 'mat') and 'Héros' in pg.locator('[data-testid=mat-target]').inner_text())
     check('l\'Inspecteur reste ouvert (plusieurs sections)', exp(pg, 'inspect'))
     pg.screenshot(path=SH + 'acc_ouvrir_dans_materiaux.png'); check('capture acc_ouvrir_dans_materiaux', True)
@@ -158,8 +158,8 @@ with sync_playwright() as p:
     pg.evaluate("__app.mutate(()=>{__app.graph.links=__app.graph.links.filter(l=>!(l.from==='flicker'&&l.to==='cam1'))},{structural:true})"); pg.wait_for_timeout(1200)
     check('option désactivée (défaut) : Problèmes ne s\'ouvre pas', not exp(pg, 'problems'))
     pg.evaluate("__app.undo()"); pg.wait_for_timeout(1000)
-    pg.click('button:has-text("Disposition")'); pg.locator('label:has-text("Ouvrir Problèmes") input').check(); pg.wait_for_timeout(300); pg.keyboard.press('Escape')
-    pg.click('button:has-text("Disposition")') if pg.locator('.laypop').count() else None
+    pg.click('button[aria-label="Disposition"]'); pg.locator('label:has-text("Ouvrir Problèmes") input').check(); pg.wait_for_timeout(300); pg.keyboard.press('Escape')
+    pg.click('button[aria-label="Disposition"]') if pg.locator('.laypop').count() else None
     pg.evaluate("__app.mutate(()=>{__app.graph.links=__app.graph.links.filter(l=>!(l.from==='flicker'&&l.to==='cam1'))},{structural:true})"); pg.wait_for_timeout(1200)
     check('option activée : une erreur ouvre Problèmes', exp(pg, 'problems'))
     pg.screenshot(path=SH + 'acc_problemes_auto.png')
@@ -174,7 +174,7 @@ with sync_playwright() as p:
     pg.close(); pg = page(raw=json.dumps({**V2, "acc": {"order": ["x", "dsl"], "open": "oui", "h": [1]}}))
     check('acc invalide : réparé sans planter', order(pg) == ['dsl', 'inspect', 'mat', 'problems'] and exp(pg, 'inspect'), str(order(pg)))
     pg.close(); pg = page(V2); cur[0] = pg
-    H(pg, 'mat').click(); pg.click('button:has-text("Disposition")'); pg.click('button:has-text("Réinitialiser la disposition")'); pg.wait_for_timeout(500)
+    H(pg, 'mat').click(); pg.click('button[aria-label="Disposition"]'); pg.click('button[aria-label="Réinitialiser la disposition"]'); pg.wait_for_timeout(500)
     check('Réinitialiser la disposition : accordéons par défaut', state(pg) == {'inspect': True, 'mat': False, 'dsl': False, 'problems': False} and order(pg) == ['inspect', 'mat', 'dsl', 'problems'])
 
     # ── 11. vue étroite : une seule section ─────────────────────

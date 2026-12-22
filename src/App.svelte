@@ -3,24 +3,36 @@
   import { app } from './lib/app.svelte';
   import { nanoStatus } from './lib/nano';
   import type { NanoState } from './lib/nano';
-  import Palette from './components/Palette.svelte';
-  import GraphView from './components/GraphView.svelte';
-  import Viewport from './components/Viewport.svelte';
-  import Inspector from './components/Inspector.svelte';
-  import TimelineBar from './components/TimelineBar.svelte';
-  import DslEditor from './components/DslEditor.svelte';
-  import IntentPanel from './components/IntentPanel.svelte';
-  import ProblemsPanel from './components/ProblemsPanel.svelte';
+  import IntentBar from './components/IntentBar.svelte';
+  import DockArea from './components/DockArea.svelte';
+  import { layout } from './lib/layout.svelte';
+  import { createHosts, mountHosts } from './lib/hosts';
+  import { SECTION_VIEWS } from './lib/dock';
+  import type { ViewId } from './lib/dock';
+  import { NARROW_PX } from './lib/accordion';
 
-  let big = $state(false);
+  createHosts();
+  let showLayout = $state(false);
+  const folds: [string, string, ViewId[]][] = [['pal', 'Palette', ['pal']], ['graph', 'Graphe', ['graph']], ['vp', '3D', ['vp']], ['panel', 'Panneaux', SECTION_VIEWS], ['tl', 'Timeline', ['tl']]];
+  const isOn = (vs: ViewId[]) => vs.some((v) => !layout.d.hidden[v]);
+  const setOn = (vs: ViewId[], on: boolean) => { for (const v of vs) layout.setHidden(v, !on); };
   let nano = $state<NanoState>('absent');
 
+  function onResize() { layout.narrow = window.innerWidth < NARROW_PX; layout.keepOnScreen(); }
+  layout.narrow = typeof window !== 'undefined' && window.innerWidth < NARROW_PX;
+
+  // Option : ouvrir « Problèmes » quand une erreur de validation apparaît (désactivée par défaut).
+  let prevErr = app.errorCount;
+  $effect(() => { const n = app.errorCount; if (n > prevErr && layout.d.autoProblems) layout.reveal('problems'); prevErr = n; });
+
   onMount(() => {
+    mountHosts();
+    window.addEventListener('resize', onResize);
     nanoStatus().then((s) => (nano = s));
     let last = performance.now(), raf = 0;
     const loop = (now: number) => { app.tick(Math.min(0.1, (now - last) / 1000)); last = now; raf = requestAnimationFrame(loop); };
     raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+    return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', onResize); };
   });
 
   function keys(e: KeyboardEvent) {
@@ -29,72 +41,63 @@
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); e.shiftKey ? app.redo() : app.undo(); }
     else if (mod && e.key.toLowerCase() === 'y' && !typing) { e.preventDefault(); app.redo(); }
+    else if (!typing && !mod && !e.altKey && ['w', 'e', 'q'].includes(e.key.toLowerCase())) { app.gizmoMode = ({ w: 'move', e: 'rotate', q: 'select' } as const)[e.key.toLowerCase() as 'w' | 'e' | 'q']; }
+    else if (!typing && !mod && e.key.toLowerCase() === 'f') { app.focusReq++; }
+    else if (!typing && e.key === 'Escape') { app.selEnts = []; app.viewNotice = []; }
     else if (e.key === ' ' && !typing && tg.tagName !== 'BUTTON') { e.preventDefault(); app.togglePlay(); }
   }
-  const tabs = [['inspect', 'Inspecteur'], ['dsl', 'DSL'], ['intent', 'Intention'], ['problems', 'Problèmes']] as const;
 </script>
 
 <svelte:window onkeydown={keys} />
 
-<div class="app" class:big>
+<div class="app">
   <header class="hud top">
     <div class="logo">SCENE<b>FLOW</b></div>
     <input class="title" value={app.graph.scenario} aria-label="Titre du scénario"
       oninput={(e) => app.mutate(() => { app.graph.scenario = e.currentTarget.value; }, { key: 'title', compile: false })} />
-    <div class="grow"></div>
+    <IntentBar />
     <span class="dim sv">{app.saveState}</span>
     <span class="chip" title="Gemini Nano (Prompt API)">{nano === 'absent' || nano === 'unavailable' ? 'Nano : mode démo' : 'Nano : ' + nano}</span>
     <button class="big" disabled={!app.canUndo} onclick={() => app.undo()} title="Annuler (Ctrl+Z)">↶</button>
     <button class="big" disabled={!app.canRedo} onclick={() => app.redo()} title="Rétablir (Ctrl+Y)">↷</button>
     <button class="big" class:on={app.runView} onclick={() => (app.runView = !app.runView)} title="Vue exécution : état des nœuds selon la tête de lecture">Exécution</button>
+    <div class="lay">
+      <button class="big" class:on={showLayout} onclick={() => (showLayout = !showLayout)} aria-expanded={showLayout} title="Afficher, replier ou réinitialiser les vues">Disposition</button>
+      {#if showLayout}
+        <div class="laypop hud" role="group" aria-label="Disposition des vues">
+          {#each folds as [k, label, vs]}<label><input type="checkbox" checked={isOn(vs)} onchange={(e) => setOn(vs, e.currentTarget.checked)} /> {label}</label>{/each}
+          <label><input type="checkbox" checked={layout.d.autoProblems} onchange={(e) => { layout.d.autoProblems = e.currentTarget.checked; layout.save(); }} /> Ouvrir Problèmes si une erreur apparaît</label>
+          <button onclick={() => { layout.reset(); }}>Réinitialiser la disposition</button>
+          <p class="dim">Séparateurs : glisser, flèches, double-clic = taille par défaut. Poignée ⠿ d'une vue : glisser pour l'ancrer, ou menu « Déplacer vers ».</p>
+        </div>
+      {/if}
+    </div>
     <button class="big" onclick={() => app.resetExample()} title="Recharger le scénario d'exemple">Exemple</button>
   </header>
 
-  <Palette />
-
-  <main class="hud graph"><GraphView /></main>
-
-  <div class="right">
-    <Viewport onbig={(v) => (big = v)} />
-    <section class="hud panel">
-      <nav>
-        {#each tabs as [k, label]}
-          <button class:on={app.tab === k} onclick={() => (app.tab = k)}>
-            {label}{#if k === 'problems' && (app.errorCount || app.warnCount)} <span class={app.errorCount ? 'err' : 'warnc'}>({app.errorCount || app.warnCount})</span>{/if}
-          </button>
-        {/each}
-      </nav>
-      <div class="body">
-        {#if app.tab === 'inspect'}<Inspector />{:else if app.tab === 'dsl'}<DslEditor />{:else if app.tab === 'intent'}<IntentPanel />{:else}<ProblemsPanel />{/if}
-      </div>
-    </section>
+  <div class="folds" role="group" aria-label="Afficher / replier les panneaux">
+    {#each folds as [k, label, vs]}<button class:on={isOn(vs)} onclick={() => setOn(vs, !isOn(vs))} aria-pressed={isOn(vs)}>{isOn(vs) ? '▾' : '▸'} {label}</button>{/each}
   </div>
 
-  <div class="tl"><TimelineBar /></div>
+  <DockArea />
   {#if app.toast}<div class="toast hud" role="status">{app.toast}</div>{/if}
 </div>
 
 <style>
-  .app { height: 100%; display: grid; gap: 8px; padding: 8px; grid-template-columns: 180px minmax(0, 1fr) 430px; grid-template-rows: 54px minmax(0, 1fr) 210px;
-    grid-template-areas: 'top top top' 'pal graph right' 'tl tl tl'; }
-  .app.big { grid-template-columns: 180px minmax(0, 1fr) 62vw; }
-  .top { grid-area: top; display: flex; align-items: center; gap: 10px; padding: 0 12px; }
+  .app { height: 100%; display: grid; gap: 0; padding: 8px; grid-template-columns: minmax(0, 1fr); grid-template-rows: 62px minmax(0, 1fr); grid-template-areas: 'top' 'dock'; }
+  .lay { position: relative; } .laypop { position: absolute; right: 0; top: 52px; z-index: 40; padding: 10px 12px; display: grid; gap: 6px; width: 280px; }
+  .laypop label { display: flex; gap: 8px; align-items: center; min-height: 32px; } .laypop p { margin: 0; font-size: 11px; }
+  .top { grid-area: top; z-index: 30; height: 54px; align-self: start; display: flex; align-items: center; gap: 10px; padding: 0 12px; }
   .logo { letter-spacing: .24em; font-weight: 700; color: var(--text); } .logo b { color: var(--accent); }
-  .title { max-width: 360px; background: transparent; border-color: transparent; font-weight: 600; } .title:hover { border-color: var(--line2); }
-  .grow { flex: 1; } .sv { font-size: 11px; }
-  :global(.app > aside) { grid-area: pal; min-height: 0; }
-  .graph { grid-area: graph; min-height: 0; overflow: hidden; }
-  .right { grid-area: right; min-height: 0; display: grid; grid-template-rows: minmax(0, 1.05fr) minmax(0, 1fr); gap: 8px; }
-  .panel { display: flex; flex-direction: column; min-height: 0; }
-  .panel nav { display: flex; border-bottom: 1px solid var(--line2); } .panel nav button { flex: 1; border: 0; border-radius: 0; background: transparent; min-height: 44px; border-bottom: 2px solid transparent; }
-  .panel nav button.on { border-bottom-color: var(--accent); }
-  .body { overflow: auto; flex: 1; min-height: 0; }
-  .tl { grid-area: tl; min-height: 0; display: grid; } .tl > :global(section) { min-height: 0; }
+  .title { width: 170px; flex: none; background: transparent; border-color: transparent; font-weight: 600; } .title:hover { border-color: var(--line2); }
+  .sv { font-size: 11px; }
+  .folds { display: none; }
   .toast { position: fixed; bottom: 230px; left: 50%; transform: translateX(-50%); padding: 8px 16px; z-index: 50; color: var(--accent); }
   @media (max-width: 1000px) {
     :global(body) { overflow: auto; }
-    .app { height: auto; grid-template-columns: 1fr; grid-template-rows: none; grid-template-areas: 'top' 'right' 'graph' 'pal' 'tl'; }
-    .graph { height: 70vh; } .right { grid-template-rows: 60vh 70vh; } .tl { height: 260px; }
+    .app { height: auto; min-height: 100%; gap: 8px; grid-template-rows: none; grid-template-areas: 'top' 'folds' 'dock'; }
+    .lay { display: none !important; }
+    .folds { grid-area: folds; display: flex; gap: 6px; overflow-x: auto; } .folds button { min-height: 44px; white-space: nowrap; }
     .top { flex-wrap: wrap; padding: 6px 10px; height: auto; }
   }
 </style>

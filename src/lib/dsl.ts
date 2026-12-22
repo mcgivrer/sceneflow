@@ -1,7 +1,9 @@
 // DSL : YAML lisible ↔ Graph, JSON de référence, JSON Schemas (Gemini Nano).
 import YAML from 'yaml';
 import type { Graph, LinkDef, NodeDef, NodeKind, ParamValue } from './types';
-import { KINDS, SHAPES, MATERIALS, PRESETS, TIMES, WEATHERS, LIGHT_KINDS, EASES } from './catalog';
+import { sanitizeMaterial, FAMILIES, BUMP_KINDS } from './materials';
+import { KINDS, SHAPES, MATERIALS, PRESETS, TIMES, WEATHERS, WINDS, SEASONS, EASES } from './catalog';
+import { LOOK_IDS } from './looks';
 
 const RESERVED = new Set(['type', 'name', 'duration', 'ease', 'code']);
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -27,6 +29,7 @@ export function graphToObject(g: Graph): Record<string, unknown> {
     return o;
   });
   const out: Record<string, unknown> = { scenario: g.scenario, seed: g.seed, nodes, links };
+  if (g.materials && Object.keys(g.materials).length) out.materials = Object.fromEntries(Object.entries(g.materials).map(([id, m]) => { const { id: _i, ...rest } = m; void _i; return [id, rest]; }));
   if (g.layout && Object.keys(g.layout).length) out.layout = Object.fromEntries(Object.entries(g.layout).map(([k, v]) => [k, [Math.round(v[0]), Math.round(v[1])]]));
   return out;
 }
@@ -103,11 +106,14 @@ export function normalizeGraph(raw: unknown): ParseResult {
   }
   const layout: Record<string, [number, number]> = {};
   if (isObj(raw.layout)) for (const [k, v] of Object.entries(raw.layout)) if (Array.isArray(v) && v.length >= 2 && Number.isFinite(+v[0]) && Number.isFinite(+v[1])) layout[k] = [+v[0], +v[1]];
+  const materials: Record<string, import('./materials').MaterialDef> = {};
+  if (isObj(raw.materials)) for (const [id, m] of Object.entries(raw.materials)) { const d = sanitizeMaterial(m, id); if (d) materials[id] = d; else errors.push(`Matériau « ${id} » invalide.`); }
   const seed = Number(raw.seed);
   const graph: Graph = {
     scenario: raw.scenario === undefined ? 'Sans titre' : String(raw.scenario),
     seed: Number.isFinite(seed) ? Math.floor(seed) : 1, nodes, links, layout
   };
+  if (Object.keys(materials).length) graph.materials = materials;
   return { graph: errors.some((e) => /^Nœud/.test(e)) && !nodes.length ? undefined : graph, errors };
 }
 
@@ -199,7 +205,11 @@ export const DSL_SCHEMA: Record<string, unknown> = {
         properties: { from: { type: 'string' }, to: { type: 'string' }, name: { type: 'string' }, if: { type: 'string' }, weight: { type: 'number', minimum: 0 } }
       }
     },
-    layout: { type: 'object', additionalProperties: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 } }
+    layout: { type: 'object', additionalProperties: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 } },
+    materials: {
+      type: 'object', description: 'matériaux personnalisés (id → définition)',
+      additionalProperties: { type: 'object', properties: { label: { type: 'string' }, family: { enum: FAMILIES.map((f) => f.id) }, color: color, roughness: { type: 'number' }, metalness: { type: 'number' }, emissive: { type: 'number' }, opacity: { type: 'number' }, bump: { enum: BUMP_KINDS }, bumpScale: { type: 'number' }, scale: { type: 'number' } } }
+    }
   }
 };
 
@@ -211,6 +221,8 @@ export const INTENT_SCHEMA: Record<string, unknown> = {
     decor: { type: 'string', enum: PRESETS },
     heure: { type: 'string', enum: TIMES },
     meteo: { type: 'string', enum: WEATHERS },
+    vent: { type: 'string', enum: WINDS, description: 'vent : auto = celui de la météo' },
+    saison: { type: 'string', enum: SEASONS },
     objets: {
       type: 'array',
       items: {
@@ -228,7 +240,8 @@ export const INTENT_SCHEMA: Record<string, unknown> = {
     },
     camera: {
       type: 'string', enum: ['fixe', 'travelling', 'plongee', 'contre-plongee', 'orbite']
-    }
+    },
+    ambiance: { type: 'string', enum: LOOK_IDS, description: 'ambiance de rendu cinéma des plans' }
   },
   required: ['decor', 'heure', 'meteo', 'objets']
 };

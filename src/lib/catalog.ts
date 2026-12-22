@@ -1,5 +1,6 @@
 import type { NodeKind, ParamValue } from './types';
 import { MATERIAL_BANK } from './materials';
+import { DEFAULT_LOOK, LOOK_IDS, LOOK_LABELS } from './looks';
 
 export type ParamKind = 'number' | 'vec3' | 'color' | 'select' | 'text' | 'bool' | 'target';
 export interface ParamSpec {
@@ -30,16 +31,22 @@ export interface KindSpec {
 
 export const SHAPES = ['box', 'sphere', 'cylinder', 'cone', 'torus', 'crate', 'character', 'building', 'lamppost', 'sign', 'ship'];
 export const MATERIALS = MATERIAL_BANK.map((m) => m.id);
-export const PRESETS = ['studio', 'sf-street', 'plaza', 'desert'];
+export const PRESETS = ['sf-street', 'plaza', 'desert', 'forest', 'beach', 'mountain', 'medieval', 'studio', 'interior'];
+export const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
 export const TIMES = ['dawn', 'day', 'dusk', 'night'];
-export const WEATHERS = ['clear', 'fog', 'rain'];
+export const WEATHERS = ['clear', 'cloudy', 'fog', 'rain', 'storm', 'snow', 'blizzard', 'auto'];
+export const WINDS = ['auto', 'calm', 'breeze', 'gale'];
 export const LIGHT_KINDS = ['point', 'spot', 'directional'];
 export const EASES = ['linear', 'in', 'out', 'inOut'];
 
 export const LABELS: Record<string, string> = {
+  ...LOOK_LABELS,
   studio: 'Studio', 'sf-street': 'Ruelle SF', plaza: 'Esplanade', desert: 'Désert',
   dawn: 'Aube', day: 'Jour', dusk: 'Crépuscule', night: 'Nuit',
-  clear: 'Dégagé', fog: 'Brouillard', rain: 'Pluie',
+  clear: 'Dégagé', cloudy: 'Nuageux', fog: 'Brouillard', rain: 'Pluie', storm: 'Orage', snow: 'Neige', blizzard: 'Tempête de neige', auto: 'Selon la saison',
+  calm: 'Calme', breeze: 'Brise', gale: 'Tempête',
+  forest: 'Forêt', beach: 'Plage', mountain: 'Montagne', medieval: 'Ville médiévale', interior: 'Intérieur',
+  spring: 'Printemps', summer: 'Été', autumn: 'Automne', winter: 'Hiver',
   point: 'Ponctuelle', spot: 'Projecteur', directional: 'Directionnelle',
   matte: 'Mat', metal: 'Métal', glossy: 'Brillant', neon: 'Néon',
   box: 'Cube', sphere: 'Sphère', cylinder: 'Cylindre', cone: 'Cône', torus: 'Tore', crate: 'Caisse',
@@ -87,10 +94,15 @@ export const KINDS: Record<NodeKind, KindSpec> = {
     params: [
       { key: 'preset', label: 'Décor', kind: 'select', options: PRESETS },
       { key: 'time', label: 'Heure', kind: 'select', options: TIMES },
-      { key: 'weather', label: 'Météo', kind: 'select', options: WEATHERS }
+      { key: 'hour', label: 'Heure précise (0 à 24)', kind: 'number', min: 0, max: 24, step: 0.25, optional: true, hint: 'Remplace l\'heure ci-dessus : le soleil suit l\'astronomie (latitude de Paris, jour de la saison). Accepte « = expression ».' },
+      { key: 'weather', label: 'Météo', kind: 'select', options: WEATHERS, hint: '« Selon la saison » : tirage déterministe (graine) pondéré par la saison.' },
+      { key: 'cloud', label: 'Couverture nuageuse (0 à 1)', kind: 'number', min: 0, max: 1, step: 0.05, optional: true, hint: 'Remplace la couverture de la météo choisie.' },
+      { key: 'wind', label: 'Vent', kind: 'select', options: WINDS, hint: '« Auto » : le vent habituel de la météo. Il pousse les nuages et incline les précipitations.' },
+      { key: 'intensity', label: 'Intensité des précipitations', kind: 'number', min: 0, max: 1.6, step: 0.05, optional: true, hint: 'Multiplie la pluie ou la neige (1 = normal).' },
+      { key: 'season', label: 'Saison', kind: 'select', options: SEASONS, hint: 'Feuillage, sol, lumière et neige ; fondu sur la durée du nœud.' }
     ],
-    defaults: { preset: 'sf-street', time: 'night', weather: 'rain' },
-    help: 'Décor, heure et météo. Avec une durée, la lumière du ciel et la météo font un fondu.'
+    defaults: { preset: 'sf-street', time: 'night', hour: null, weather: 'rain', cloud: null, wind: 'auto', intensity: null, season: 'summer' },
+    help: 'Décor, heure, météo et saison. Avec une durée, la lumière du ciel, la météo et la saison font un fondu.'
   },
   object: {
     kind: 'object', label: 'Objet', glyph: '◆', cat: 'scene', color: '#b18cff', in: true, out: true,
@@ -125,16 +137,17 @@ export const KINDS: Record<NodeKind, KindSpec> = {
     params: [
       vec('pos', 'Position'),
       { key: 'look', label: 'Regarde', kind: 'target', hint: 'Identifiant d\'entité (hero) ou coordonnées "0,1,0"' },
-      { key: 'lens', label: 'Focale (mm)', kind: 'number', min: 10, max: 200, step: 1 }
+      { key: 'lens', label: 'Focale (mm)', kind: 'number', min: 10, max: 200, step: 1 },
+      { key: 'ambiance', label: 'Ambiance de rendu', kind: 'select', options: LOOK_IDS, hint: 'Look cinéma du plan (valeurs de STT). Fondu depuis l\'ambiance précédente sur la durée du nœud ; coupe franche si la durée est 0.' }
     ],
-    defaults: { pos: [0, 1.7, 9], look: '0,1.2,0', lens: 35 },
+    defaults: { pos: [0, 1.7, 9], look: '0,1.2,0', lens: 35, ambiance: DEFAULT_LOOK },
     help: 'Un plan. Durée 0 = coupe franche, sinon mouvement de caméra. Deux branches qui démarrent ensemble mélangent leurs mouvements selon leurs poids.'
   },
   animate: {
     kind: 'animate', label: 'Animer', glyph: '➜', cat: 'action', color: '#ff9f5a', in: true, out: true,
     duration: 2, ease: true, doseOn: 'part de l\'animation',
     params: [
-      { key: 'target', label: 'Cible', kind: 'target', hint: 'Id d\'entité ; « lamp » vise toutes les instances lamp#…' },
+      { key: 'target', label: 'Cible', kind: 'target', hint: 'Id d\'entité. « lamp » vise toutes les instances lamp#… ; dans une boucle, l\'instance de l\'itération courante (lamp#i) si elle existe déjà.' },
       vec('move', 'Position', true),
       vec('rotate', 'Rotation (°)', true),
       { key: 'scale', label: 'Échelle', kind: 'number', min: 0, max: 20, step: 0.1, optional: true },
@@ -160,6 +173,7 @@ export const PALETTE: { cat: Category; title: string; kinds: NodeKind[] }[] = [
   { cat: 'action', title: 'Action', kinds: ['animate', 'script'] }
 ];
 
+export const fovToLens = (fov: number) => 12 / Math.tan((fov * Math.PI) / 360);
 export const lensToFov = (mm: number) => (2 * Math.atan(12 / Math.max(1, mm)) * 180) / Math.PI;
 
 const fmtV = (v: unknown): string => {
@@ -173,7 +187,7 @@ const fmtV = (v: unknown): string => {
 export function summary(kind: NodeKind, p: Record<string, ParamValue>): string {
   const L = (x: unknown) => LABELS[String(x)] ?? fmtV(x);
   switch (kind) {
-    case 'environment': return `${L(p.preset)} · ${L(p.time)} · ${L(p.weather)}`;
+    case 'environment': return `${L(p.preset)} · ${L(p.time)} · ${L(p.weather)} · ${L(p.season)}`;
     case 'object': return `${L(p.shape)} · ${fmtV(p.pos)}`;
     case 'light': return `${L(p.kind)} · ${fmtV(p.intensity)}`;
     case 'camera': return `${fmtV(p.lens)} mm → ${fmtV(p.look)}`;

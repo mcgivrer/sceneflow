@@ -12,6 +12,7 @@
     const dy = Math.max(sourceY, targetY) + 70;
     return { p: `M${sourceX},${sourceY} C${sourceX + 100},${dy} ${targetX - 100},${dy} ${targetX},${targetY}`, lx: (sourceX + targetX) / 2, ly: (sourceY + targetY + 6 * dy) / 8 };
   });
+  const slot = $derived(app.labelSlots.get(id) ?? { dx: 0, dy: 0 });
   const times = $derived(app.tl?.linkTimes[id] ?? []);
   const hits = $derived(app.tl?.linkHits[id] ?? 0);
   const fired = $derived(app.runView && times.some((x) => x <= app.t + 1e-9));
@@ -23,7 +24,7 @@
 <BaseEdge {id} path={geo.p} {markerEnd} interactionWidth={22}
   style="stroke:{stroke};stroke-width:{selected ? 3.2 : pulse ? 3 : 1.8};{never || back ? 'stroke-dasharray:6 5;' : ''}{never ? 'opacity:.45;' : ''}{pulse ? 'filter:drop-shadow(0 0 4px #5ee6d0);' : ''}" />
 {#if l && (l.name || l.if || (l.weight !== undefined && l.weight !== 1) || (app.runView && hits > 1))}
-  <EdgeLabel x={geo.lx} y={geo.ly} selectEdgeOnClick>
+  <EdgeLabel x={geo.lx + slot.dx} y={geo.ly + slot.dy} selectEdgeOnClick>
     <div class="el" class:sel={selected} class:fired>
       {#if l.name}<b>{l.name}</b>{/if}
       {#if l.if}<span class="if">si {l.if}</span>{/if}

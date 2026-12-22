@@ -2,10 +2,12 @@
 import type { Ease, EntityDef, Exec, Graph, Key, KeyValue, NodeDef, ParamValue, Problem, Timeline } from './types';
 import { KINDS, lensToFov } from './catalog';
 import { validate, linkId } from './validate';
+import { DEFAULT_LOOK, isLook } from './looks';
 import { evalExpr, isExpr, exprBody, makeMath } from './expr';
 import type { Scope } from './expr';
+import { timeLook, WIND_MS, WIND_LEVELS, WEATHER_WIND } from './skysim';
 import {
-  CAM_DEFAULT, ENV_DEFAULT, TIME_PRESETS, WEATHER_PRESETS, addV, ease as easeFn, evalTrack,
+  CAM_DEFAULT, ENV_DEFAULT, SEASON_PRESETS, TIME_PRESETS, WEATHER_PRESETS, pickWeather, addV, ease as easeFn, evalTrack,
   hashStr, hexToRgb, isNum, isVec, mulberry32, scaleV, subV
 } from './tracks';
 
@@ -133,6 +135,7 @@ export function compile(g: Graph, seed: number = g.seed, opt: CompileOptions = {
   addEntity({ id: 'cam', kind: 'camera', nodeId: '', createdAt: 0, fixed: {} });
   for (const [k, v] of Object.entries(ENV_DEFAULT)) trk('env.' + k).set(0, v);
   for (const [k, v] of Object.entries(CAM_DEFAULT)) trk('cam.' + k).set(0, v);
+  trk('cam.target').set(0, '');
 
   const valueAt = (key: string, t: number) => T.get(key)?.at(t);
   const counters = new Map<string, number>();
@@ -257,8 +260,23 @@ export function compile(g: Graph, seed: number = g.seed, opt: CompileOptions = {
           if (!tab) return;
           for (const [k, v] of Object.entries(tab)) trk('env.' + k).move(t0, t1, v, dose, e);
         };
-        apply(TIME_PRESETS[str(P.time, '')]);
-        apply(WEATHER_PRESETS[str(P.weather, '')]);
+        const season = str(P.season, 'summer');
+        let wx = str(P.weather, '');
+        if (wx === 'auto') wx = pickWeather(season, rand);          // tirage déterministe (graine)
+        const given = (v: ParamValue | undefined) => v !== null && v !== undefined && v !== '';
+        // heure précise : le soleil suit l'astronomie (skysim) ; sinon préréglage d'heure
+        const hour = given(P.hour) ? num(P.hour, NaN) : NaN;
+        apply(Number.isFinite(hour) ? timeLook(Math.min(24, Math.max(0, hour)), season) : TIME_PRESETS[str(P.time, '')]);
+        const wtab = WEATHER_PRESETS[wx] ? { ...WEATHER_PRESETS[wx] } : undefined;
+        if (wtab) {
+          if (given(P.cloud)) wtab.cloud = Math.min(1, Math.max(0, num(P.cloud, wtab.cloud)));
+          if (given(P.intensity)) { const k = Math.min(1.6, Math.max(0, num(P.intensity, 1))); wtab.rain *= k; wtab.snow *= k; }
+        }
+        apply(wtab);
+        // vent : celui qu'on demande, sinon le vent habituel de la météo (m/s ; pousse nuages et précipitations)
+        const wn = str(P.wind, 'auto');
+        apply({ wind: WIND_MS[WIND_LEVELS.includes(wn as never) ? wn : (WEATHER_WIND[wx] ?? 'calm')] });
+        apply(SEASON_PRESETS[season]);
         void eid;
         doneExec();
         break;
@@ -291,6 +309,7 @@ export function compile(g: Graph, seed: number = g.seed, opt: CompileOptions = {
         const pos = vec(P.pos, [0, 1.7, 9])!;
         const lookRaw = P.look;
         let look: number[] | null = null;
+        let lookTarget = '';
         if (Array.isArray(lookRaw)) look = vec(lookRaw, null);
         else {
           const s = str(lookRaw, '').trim();
@@ -298,14 +317,27 @@ export function compile(g: Graph, seed: number = g.seed, opt: CompileOptions = {
           if (parts.length === 3 && parts.every(isFinite)) look = parts;
           else if (s) {
             const tg = resolveTargets(s, ev.tok)[0];
-            const p = tg ? valueAt(tg + '.pos', t0) : undefined;
-            if (isVec(p)) look = p;
+            if (tg && tg !== 'cam' && tg !== 'env') lookTarget = tg;     // piste de cible : suit l'entité (voir camera.ts)
             else warn('warn', `${node.id} : cible de visée « ${s} » introuvable.`, node.id);
           }
         }
+        trk('cam.target').set(t0, lookTarget);
         trk('cam.pos').move(t0, t1, pos, dose, e);
         if (look) trk('cam.look').move(t0, t1, look, dose, e);
         trk('cam.fov').move(t0, t1, lensToFov(num(P.lens, 35)), dose, e);
+        // ambiance de rendu : piste discrète (cible + origine) et progression du fondu 0 → 1 sur la durée du nœud
+        {
+          const amb = isLook(P.ambiance) ? P.ambiance : DEFAULT_LOOK;
+          // plans simultanés (branches parallèles) : une ambiance non Standard n'est pas écrasée par un plan Standard de même instant
+          const same = (T.get('cam.ambiance')?.disc ?? []).some((d) => Math.abs(d.t - t0) < 1e-9 && d.v !== DEFAULT_LOOK);
+          if ((amb !== DEFAULT_LOOK || T.has('cam.ambiance')) && !(amb === DEFAULT_LOOK && same)) {
+            const prev = String(trk('cam.ambiance').at(t0) ?? DEFAULT_LOOK);
+            trk('cam.ambianceFrom').set(t0, prev);
+            trk('cam.ambiance').set(t0, amb);
+            const mix = trk('cam.ambianceMix');
+            if (t1 > t0 + 1e-9) { mix.set(t0, 0); mix.move(t0, t1, 1, 1, e); } else mix.set(t0, 1);
+          }
+        }
         doneExec();
         break;
       }

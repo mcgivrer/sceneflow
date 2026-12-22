@@ -2,6 +2,7 @@
 Capture une image par ambiance dans shots/ambiance_<id>.png et teste l'inspecteur, le fondu et l'aperçu en vue d'édition."""
 import base64, json, os, sys
 from playwright.sync_api import sync_playwright
+from navigateur import lancer  # SwiftShader par défaut, GPU=1 pour la carte graphique (voir navigateur.py)
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 SH = os.path.join(ROOT, 'shots') + os.sep
 # disposition mémorisée : colonne de droite large pour un viewport d'au moins 800 x 450 (le script n'injecte plus de CSS)
@@ -11,7 +12,7 @@ res = []
 def check(n, ok, info=''):
     res.append((n, bool(ok))); print(('OK  ' if ok else 'KO  ') + n, info, flush=True)
 with sync_playwright() as p:
-    b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
+    b = lancer(p)
     ctx = b.new_context(viewport={'width': 1800, 'height': 1000}); ctx.add_init_script("localStorage.setItem('sceneflow.layout.v1', %r)" % json.dumps(LAYOUT)); pg = ctx.new_page(); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
     pg.goto('file://' + ROOT + '/dist/index.html?debug'); pg.wait_for_timeout(1800)
@@ -63,24 +64,24 @@ with sync_playwright() as p:
     check('plan : ambiance active', pg.evaluate("__stage.look.pass.enabled"))
     pg.mouse.move(1300, 400); pg.mouse.down(button='right'); pg.mouse.move(1340, 380, steps=4); pg.mouse.up(button='right'); until("__app.viewMode === 'edit'"); W(600)
     check('vue d\'édition : aperçu actif par défaut', pg.evaluate("__app.viewMode") == 'edit' and pg.evaluate("__stage.look.pass.enabled"))
-    pg.locator('.lk input').uncheck(); until("!__stage.look.pass.enabled")
+    pg.locator('button[aria-label="Aperçu ambiance"][aria-pressed=true]').click(); until("!__stage.look.pass.enabled")
     check('aperçu désactivé : image brute en vue d\'édition', not pg.evaluate("__stage.look.pass.enabled"))
     pg.screenshot(path=SH + 'ambiance_vue_edition_sans_apercu.png')
-    pg.locator('.lk input').check(); W(300)
-    pg.click('button:has-text("Revenir à la vue du plan")'); until("__stage.viewMode === 'plan' && __stage.look.pass.enabled")
+    pg.locator('button[aria-label="Aperçu ambiance"][aria-pressed=false]').click(); W(300)
+    pg.click('button[aria-label="Vue du plan"]'); until("__stage.viewMode === 'plan' && __stage.look.pass.enabled")
     check('retour plan : ambiance active', pg.evaluate("__stage.look.pass.enabled"))
     # --- panneau flottant : le rendu s'applique dans le viewport détaché
-    pg.click('button:has-text("Détacher")'); W(1500)
+    pg.click('button[aria-label="Détacher"]'); W(1500)
     check('panneau flottant : ambiance toujours active', pg.evaluate("__stage.look.pass.enabled"))
     pg.screenshot(path=SH + 'ambiance_panneau_flottant.png')
     # plein écran du panneau flottant : le pass suit la taille réelle du canvas (uRes = taille x pixel ratio)
     sync = "(()=>{const s=__stage.renderer.domElement,u=__stage.look.pass.uniforms.uRes.value,pr=__stage.renderer.getPixelRatio();return Math.abs(u.x-s.clientWidth*pr)<2&&Math.abs(u.y-s.clientHeight*pr)<2&&s.clientWidth>0})()"
     check('pass synchronisé avec la taille du canvas (flottant)', pg.evaluate(sync))
-    pg.click('button:has-text("Plein écran")'); until("__stage.renderer.domElement.clientWidth >= 1700"); W(400)
+    pg.click('button[aria-label="Plein écran"]'); until("__stage.renderer.domElement.clientWidth >= 1700"); W(400)
     check('plein écran : pass synchronisé et actif', pg.evaluate(sync) and pg.evaluate("__stage.look.pass.enabled"), str(pg.evaluate("[__stage.renderer.domElement.clientWidth, __stage.renderer.domElement.clientHeight, __stage.look.pass.uniforms.uAspect.value]")))
     d = pg.evaluate("__stage.snapshot()"); open(SH + 'ambiance_plein_ecran.png', 'wb').write(base64.b64decode(d.split(',')[1]))
-    pg.click('button:has-text("Plein écran")'); W(500)
-    pg.click('button:has-text("Rattacher")'); W(400)
+    pg.click('button[aria-label="Plein écran"]'); W(500)
+    pg.click('button[aria-label="Rattacher"]'); W(400)
     # redimensionnement par le séparateur de la colonne de droite : le pass suit, les bandes se recalculent (ratio du viewport)
     pg.evaluate("__app.graph.nodes.find(n=>n.id==='cam1').params.ambiance='nolan35';__app.scheduleCompile(0)"); until("__stage.look.pass.enabled")
     bars0 = pg.evaluate("__stage.look.pass.uniforms.uBars.value")

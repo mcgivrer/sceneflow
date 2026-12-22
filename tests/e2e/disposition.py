@@ -1,5 +1,6 @@
 """Disposition, séparateurs, panneau flottant et bouton Générer (lot 4). Usage : npm run build puis python3 tests/e2e/disposition.py"""
 from playwright.sync_api import sync_playwright
+from navigateur import lancer  # SwiftShader par défaut, GPU=1 pour la carte graphique (voir navigateur.py)
 import json, os
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 SH=os.path.join(ROOT,'shots')+os.sep
@@ -7,7 +8,7 @@ res=[]
 def check(n,ok,info=''):
     res.append((n,bool(ok))); print(('OK  ' if ok else 'KO  ')+n, info, flush=True)
 with sync_playwright() as p:
-    b=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
+    b = lancer(p)
     ctx=b.new_context(viewport={'width':1600,'height':960}); pg=ctx.new_page()
     logs=[]; pg.on('console',lambda m: logs.append(m.text) if m.type=='error' else None); pg.on('pageerror',lambda e: logs.append('PE '+str(e)))
     pg.goto('file://'+ROOT+'/dist/index.html?debug&demoms=3000'); pg.wait_for_timeout(1800)
@@ -107,7 +108,10 @@ with sync_playwright() as p:
     # ---- 3. panneau flottant
     ncv=pg.evaluate("document.querySelectorAll('.cv canvas').length")
     pg.evaluate("__app.t=6; __app.select(null); __app.gizmoMode='move'"); W(400)
-    pg.click('button:has-text("Détacher")'); W(800)
+    # à la largeur par défaut (430 px) « Détacher » est replié dans le menu « … » de la barre de la vue 3D
+    if pg.locator('.vhost[data-view=vp] .bar button[aria-label="Détacher"]').count(): pg.click('.vhost[data-view=vp] .bar button[aria-label="Détacher"]')
+    else: pg.click('.vhost[data-view=vp] .bar button[aria-label="Plus"]'); W(200); pg.click('#ctxmenu [role=menuitem]:has-text("Détacher")')
+    W(800)
     check('vue 3D flottante', pg.locator('[data-float=vp]').count()==1)
     r=pg.evaluate("document.querySelector('[data-float=vp]').getBoundingClientRect().toJSON()"); print(r)
     check('un seul canvas / contexte WebGL', pg.evaluate("document.querySelectorAll('.cv canvas').length")==ncv==1)
@@ -139,10 +143,10 @@ with sync_playwright() as p:
     check('caméra d\'édition fonctionne dans le panneau', pg.evaluate("__app.viewMode")=='edit')
     pg.screenshot(path=SH+'lay_panneau_flottant_selection.png')
     # plein écran
-    pg.click('button:has-text("Plein écran")'); W(700)
+    pg.click('button[aria-label="Plein écran"]'); W(700)
     rf=pg.evaluate("document.querySelector('[data-float=vp]').getBoundingClientRect().toJSON()"); check('plein écran', rf['width']>=1599 and rf['height']>=959, f"{rf['width']}x{rf['height']}")
     pg.screenshot(path=SH+'lay_panneau_plein_ecran.png')
-    pg.click('button:has-text("Plein écran")'); W(400)
+    pg.click('button[aria-label="Plein écran"]'); W(400)
     # mémorisation + rechargement
     W(500); rsv=pg.evaluate("document.querySelector('[data-float=vp]').getBoundingClientRect().toJSON()"); pg.reload(); pg.wait_for_timeout(2000)
     ra=pg.evaluate("document.querySelector('[data-float=vp]')?.getBoundingClientRect().toJSON()")
@@ -151,7 +155,7 @@ with sync_playwright() as p:
     pg.set_viewport_size({'width':1100,'height':700}); W(800)
     rb=pg.evaluate("document.querySelector('[data-float=vp]').getBoundingClientRect().toJSON()"); check('fenêtre réduite : panneau reste visible', rb['x']+rb['width']<=1101 and rb['y']+rb['height']<=701 and rb['x']>=0, f"{rb['x']:.0f},{rb['y']:.0f} {rb['width']:.0f}x{rb['height']:.0f}")
     pg.set_viewport_size({'width':1600,'height':960}); W(500)
-    pg.click('button:has-text("Rattacher")'); W(800)
+    pg.click('button[aria-label="Rattacher"]'); W(800)
     check('rattacher remet la vue dans la colonne', pg.locator('[data-float=vp]').count()==0 and pg.evaluate("document.querySelectorAll('.cv canvas').length")==1)
     check('contexte WebGL non perdu / non dupliqué', not pg.evaluate("__stage.renderer.getContext().isContextLost()"))
     pg.screenshot(path=SH+'lay_rattache.png')

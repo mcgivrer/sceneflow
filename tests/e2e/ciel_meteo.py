@@ -2,6 +2,7 @@
 Capture shots/ciel_<cas>.png (>= 800x450), vérifie les pistes, le déterminisme du rendu et mesure le coût par qualité (indicatif : SwiftShader)."""
 import base64, json, os, sys
 from playwright.sync_api import sync_playwright
+from navigateur import lancer  # SwiftShader par défaut, GPU=1 pour la carte graphique (voir navigateur.py)
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 SH = os.path.join(ROOT, 'shots') + os.sep
 LAYOUT = {"v": 1, "palW": 150, "rightW": 1100, "tlH": 110, "vpH": 640, "open": {"pal": True, "graph": True, "vp": True, "panel": True, "tl": True}, "float": {"on": False, "full": False, "rect": {"x": 200, "y": 120, "w": 900, "h": 560}}}
@@ -15,7 +16,7 @@ res = []
 def check(n, ok, info=''):
     res.append((n, bool(ok))); print(('OK  ' if ok else 'KO  ') + n, info, flush=True)
 with sync_playwright() as p:
-    b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
+    b = lancer(p)
     ctx = b.new_context(viewport={'width': 1800, 'height': 1000}); ctx.add_init_script("localStorage.setItem('sceneflow.layout.v1', %r)" % json.dumps(LAYOUT)); pg = ctx.new_page(); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
     pg.goto('file://' + ROOT + '/dist/index.html?debug'); pg.wait_for_timeout(1800)

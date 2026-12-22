@@ -4,6 +4,12 @@
   import { Stage, MODES } from '../lib/stage';
   import { layout } from '../lib/layout.svelte';
   import { mergeSelection, nextSelection } from '../lib/edit';
+  import { splitBar } from '../lib/toolbar';
+  import type { IconId } from '../lib/icons';
+  import { ICONS } from '../lib/icons';
+  import IconButton from './IconButton.svelte';
+  import ContextMenu from './ContextMenu.svelte';
+  import type { MenuItem } from '../lib/nodemenu';
 
   let host: HTMLDivElement;
   let stage: Stage | null = null;
@@ -46,6 +52,34 @@
   $effect(() => { const o = $state.snapshot(app.opts); stage?.setOptions(o); });
   $effect(() => { void big; void fl; setTimeout(() => stage?.resize(), 30); });
 
+  // ─── Barre d'icônes : une ligne, les boutons les moins critiques se replient dans « … » ───
+  interface Btn { id: string; group: 'mode' | 'tool' | 'view' | 'win'; icon: IconId; extra?: string; pressed?: boolean; on?: boolean; prio: number; run: () => void; }
+  const btns = $derived.by((): Btn[] => {
+    const l: Btn[] = MODES.map((m) => ({ id: 'mode-' + m.id, group: 'mode' as const, icon: ('mode-' + m.id) as IconId, pressed: app.mode === m.id, prio: app.mode === m.id ? 0 : 4, run: () => (app.mode = m.id) }));
+    l.push({ id: 'select', group: 'tool', icon: 'select', pressed: app.gizmoMode === 'select', prio: 1, run: () => (app.gizmoMode = 'select') });
+    l.push({ id: 'move', group: 'tool', icon: 'move', pressed: app.gizmoMode === 'move', prio: 1, run: () => (app.gizmoMode = 'move') });
+    l.push({ id: 'rotate', group: 'tool', icon: 'rotate', pressed: app.gizmoMode === 'rotate', prio: 1, run: () => (app.gizmoMode = 'rotate') });
+    // repère et aimant : l'icône, le nom et la bulle suivent l'état courant (l'état est dans le nom) ; un clic bascule
+    l.push({ id: 'space', group: 'view', icon: app.gizmoSpace === 'world' ? 'space-world' : 'space-local', extra: 'cliquer pour basculer', on: app.gizmoSpace === 'local', prio: 3, run: () => (app.gizmoSpace = app.gizmoSpace === 'world' ? 'local' : 'world') });
+    l.push({ id: 'snap', group: 'view', icon: app.snapOn ? 'snap-on' : 'snap-off', extra: `grille ${app.snapGrid} m, angle ${app.snapAngle}° ; cliquer pour basculer`, on: app.snapOn, prio: 3, run: () => (app.snapOn = !app.snapOn) });
+    l.push({ id: 'options', group: 'win', icon: 'options', pressed: showOpts, prio: 5, run: () => (showOpts = !showOpts) });
+    if (!fl) {
+      l.push({ id: 'detach', group: 'win', icon: 'detach', prio: 6, run: () => layout.detach('vp') });
+      l.push({ id: 'max', group: 'win', icon: big ? 'restore' : 'maximize', on: big, prio: 7, run: () => layout.toggleMax('vp') });
+    }
+    return l;
+  });
+  let barW = $state(0), coarse = $state(false);
+  onMount(() => { const mq = matchMedia('(pointer: coarse)'); coarse = mq.matches; const f = () => (coarse = mq.matches); mq.addEventListener('change', f); return () => mq.removeEventListener('change', f); });
+  const itemW = $derived((coarse ? 44 : 32) + 4);
+  const split = $derived(splitBar(btns.map((b) => ({ id: b.id, prio: b.prio })), barW - 24, itemW, itemW));
+  const shown = $derived(new Set(split.shown));
+  const folded = $derived(btns.filter((b) => !shown.has(b.id)));
+  let more = $state<{ x: number; y: number } | null>(null);
+  let moreBtn = $state<HTMLElement>();
+  const moreItems = $derived<MenuItem[]>(folded.map((b) => ({ id: b.id, label: (b.pressed || b.on ? '✓ ' : '') + ICONS[b.icon].label, shortcut: ICONS[b.icon].key, enabled: true })));
+  const showMore = () => { const r = moreBtn!.getBoundingClientRect(); more = { x: r.left, y: r.bottom + 2 }; };
+
   const optList = [
     ['shadows', 'Ombres temps réel'], ['softShadows', 'Ombres douces (PCF)'],
     ['envLighting', 'Éclairage du ciel (PMREM)'], ['bloom', 'Bloom']
@@ -55,33 +89,20 @@
 <section class="hud vp">
   <div class="cv" bind:this={host}></div>
   {#if failed}<div class="fail">Rendu 3D indisponible : {failed}</div>{/if}
-  <div class="hdr">
-  <div class="bar">
-    <div class="seg" role="group" aria-label="Mode d'affichage">
-      {#each MODES as m}
-        <button class:on={app.mode === m.id} onclick={() => (app.mode = m.id)} title={m.hint}>{m.label}</button>
+  <div class="hdr" class:fl={!!fl}>
+    <div class="bar" role="toolbar" aria-label="Barre d'outils de la vue 3D" bind:clientWidth={barW}>
+      {#each ['mode', 'tool', 'view', 'win'] as g}
+        {@const items = btns.filter((b) => b.group === g && shown.has(b.id))}
+        {#if items.length}
+          <div class="grp" class:rt={g === 'win'} role="group" aria-label={g === 'mode' ? "Mode d'affichage" : g === 'tool' ? 'Outil de manipulation' : g === 'view' ? 'Repère et aimantation' : 'Fenêtre'}>
+            {#each items as b (b.id)}<IconButton icon={b.icon} extra={b.extra} pressed={b.pressed} active={b.on} onclick={b.run} />{/each}
+          </div>
+        {/if}
       {/each}
-    </div>
-    <div class="r">
-      <button class:on={showOpts} onclick={() => (showOpts = !showOpts)} title="Options d'ombres et d'éclairage">Options</button>
-      {#if fl}
-        <!-- plein écran et rattachement : dans l'en-tête du panneau flottant -->
-      {:else}
-        <button class="big" onclick={() => layout.detach('vp')} title="Détacher la vue 3D en panneau flottant déplaçable et redimensionnable">Détacher</button>
-        <button onclick={() => layout.toggleMax('vp')} aria-pressed={big} title="Agrandir la vue 3D (seule vue affichée) / restaurer">{big ? '⤡' : '⤢'}</button>
+      {#if folded.length}
+        <div class="grp"><span bind:this={moreBtn} class="mw"><IconButton icon="more" pressed={more !== null} onclick={showMore} /></span></div>
       {/if}
     </div>
-  </div>
-  <div class="tools" role="toolbar" aria-label="Outils de manipulation 3D">
-    <div class="seg" role="group" aria-label="Outil">
-      <button class="big" class:on={app.gizmoMode === 'select'} onclick={() => (app.gizmoMode = 'select')} title="Sélection seule (Q)" aria-pressed={app.gizmoMode === 'select'}>Sélection</button>
-      <button class="big" class:on={app.gizmoMode === 'move'} onclick={() => (app.gizmoMode = 'move')} title="Déplacer (W)" aria-pressed={app.gizmoMode === 'move'}>Déplacer</button>
-      <button class="big" class:on={app.gizmoMode === 'rotate'} onclick={() => (app.gizmoMode = 'rotate')} title="Tourner (E)" aria-pressed={app.gizmoMode === 'rotate'}>Tourner</button>
-    </div>
-    <button class="big" onclick={() => (app.gizmoSpace = app.gizmoSpace === 'world' ? 'local' : 'world')} title="Repère du gizmo : monde ou local (premier objet sélectionné)">Repère : {app.gizmoSpace === 'world' ? 'monde' : 'local'}</button>
-    <button class="big" class:on={app.snapOn} onclick={() => (app.snapOn = !app.snapOn)} aria-pressed={app.snapOn} title="Aimantation : grille {app.snapGrid} m, angle {app.snapAngle}°">Aimant. {app.snapOn ? 'on' : 'off'}</button>
-    {#if app.selEnts.length}<span class="chip sel" title="Entités sélectionnées (Échap pour désélectionner)">{app.selEnts.length} sél.</span>{/if}
-  </div>
   </div>
   {#if showOpts}
     <div class="opts hud">
@@ -103,55 +124,55 @@
     <span class="view" class:edit={app.viewMode === 'edit'} data-view={app.viewMode} title="Vue affichée : la caméra du scénario (plan) ou la caméra libre d'édition">
       {app.viewMode === 'edit' ? 'VUE D\'ÉDITION · libre, hors scénario' : 'VUE DU PLAN · caméra du scénario'}
     </span>
+    <div class="vb">
     {#if app.viewMode === 'edit'}
-      <label class="lk" title="Afficher l'ambiance de rendu du plan dans la vue d'édition"><input type="checkbox" bind:checked={app.lookPreview} /> Aperçu ambiance</label>
-      <button class="big" onclick={() => (app.viewMode = 'plan')} title="Revenir à la caméra du scénario">Revenir à la vue du plan</button>
+      <IconButton icon="look-preview" pressed={app.lookPreview} onclick={() => (app.lookPreview = !app.lookPreview)} />
       {#if app.cameraNodes.length > 1}
         <select class="camsel" bind:value={app.camNode} aria-label="Nœud caméra à caler" title="Nœud caméra à caler">
           {#each app.cameraNodes as id}<option value={id}>{app.node(id)?.name ?? id}</option>{/each}
         </select>
       {/if}
-      <button class="big primary" disabled={!app.camNode} onclick={snapPlan} title="Écrit position, point visé et focale du nœud caméra « {app.node(app.camNode)?.name ?? app.camNode} » d'après cette vue">Caler le plan sur cette vue</button>
+      <IconButton icon="plan-from-view" extra={`nœud caméra « ${app.node(app.camNode)?.name ?? app.camNode} »`} primary disabled={!app.camNode} onclick={snapPlan} />
+      <IconButton icon="view-plan" onclick={() => (app.viewMode = 'plan')} />
     {:else}
-      <button class="big" onclick={() => (app.viewMode = 'edit')} title="Caméra libre : clic droit = orbite, molette = zoom, Maj+clic droit = panoramique">Vue d'édition</button>
+      <IconButton icon="view-edit" onclick={() => (app.viewMode = 'edit')} />
     {/if}
+    </div>
   </div>
+  {#if more}<ContextMenu items={moreItems} x={more.x} y={more.y} label="Autres boutons de la vue 3D" onpick={(id) => { more = null; btns.find((b) => b.id === id)?.run(); }} onclose={() => (more = null)} />{/if}
   {#if app.viewNotice.length}
     <div class="notice" role="status">
       <b>⚠ Position pilotée par la timeline</b>
       {#each app.viewNotice as w}<p>{w}</p>{/each}
-      <button onclick={() => (app.viewNotice = [])}>OK</button>
+      <IconButton icon="ok" onclick={() => (app.viewNotice = [])} />
     </div>
   {/if}
-  <div class="tc">t = {app.t.toFixed(2)} s · seed {app.graph.seed}</div>
+  <div class="tc">t = {app.t.toFixed(2)} s · seed {app.graph.seed}{#if app.selEnts.length} <span class="chip sel" title="Entités sélectionnées (Échap pour désélectionner)">{app.selEnts.length} sél.</span>{/if}</div>
 </section>
 
 <style>
   .vp { min-height: 0; position: relative; overflow: hidden; }
   .cv { position: absolute; inset: 0; background: #05080c; }
-  .hdr { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; flex-direction: column; gap: 6px; pointer-events: none; z-index: 2; }
-  .bar { display: flex; justify-content: space-between; gap: 8px; pointer-events: none; flex-wrap: wrap; }
+  .hdr { position: absolute; top: 30px; left: 8px; right: 8px; pointer-events: none; z-index: 2; }
+  .bar { display: flex; align-items: center; gap: 8px; pointer-events: none; flex-wrap: nowrap; overflow: visible; min-width: 0; }
   .bar > * { pointer-events: auto; }
-  .seg { display: flex; } .seg button { border-radius: 0; background: rgba(8, 13, 19, .8); } .seg button + button { margin-left: -1px; }
-  .r { display: flex; gap: 6px; } .r button { background: rgba(8, 13, 19, .8); }
-  .opts { position: absolute; top: 56px; right: 8px; padding: 10px 12px; display: grid; gap: 8px; width: 270px; z-index: 3; }
+  .hdr.fl { top: 8px; }
+  .grp { display: flex; gap: 4px; flex: none; } .grp.rt { margin-left: auto; }
+  .mw { display: inline-flex; }
+  .opts { position: absolute; top: 70px; right: 8px; max-width: calc(100% - 16px); box-sizing: border-box; padding: 10px 12px; display: grid; gap: 8px; width: 270px; z-index: 3; }
   .opts label { display: flex; gap: 8px; align-items: center; min-height: 28px; flex-wrap: wrap; }
   .opts select { width: auto; flex: 1; }
   .opts p { margin: 0; font-size: 11px; }
-  .tc { position: absolute; left: 10px; bottom: 8px; font-size: 11px; color: var(--accent); background: rgba(5, 8, 12, .6); padding: 1px 6px; }
+  .tc { position: absolute; left: 10px; bottom: 8px; max-width: calc(100% - 20px); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 11px; color: var(--accent); background: rgba(5, 8, 12, .6); padding: 1px 6px; }
   .fail { position: absolute; inset: 0; display: grid; place-items: center; color: var(--err); padding: 20px; text-align: center; }
-.tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; pointer-events: none; }
-  .tools > * { pointer-events: auto; background: rgba(8, 13, 19, .82); }
-  .tools .seg { background: none; } .tools .seg button.on { background: rgba(94, 230, 208, .18); }
   .chip.sel { color: #7dfcff; border-color: #7dfcff; padding: 4px 9px; }
-  .vbar { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; max-width: calc(100% - 150px); }
-  .vbar button { background: rgba(8, 13, 19, .85); } .vbar button.primary { background: rgba(94, 230, 208, .22); }
-  .view { font-size: 11px; letter-spacing: .08em; padding: 5px 10px; border: 1px solid var(--accent); color: var(--accent); background: rgba(5, 8, 12, .8); }
+  .vbar { position: absolute; left: 8px; right: 8px; bottom: 34px; display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; pointer-events: none; } .vbar > * { pointer-events: auto; }
+  .vb { display: flex; gap: 4px; align-items: center; flex: none; }
+  .view { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; letter-spacing: .08em; padding: 5px 10px; border: 1px solid var(--accent); color: var(--accent); background: rgba(5, 8, 12, .8); }
   .view.edit { border-color: var(--warn); color: var(--warn); }
-  .lk { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 8px; background: rgba(8, 13, 19, .85); border: 1px solid var(--line2); font-size: 12px; }
   .camsel { width: auto; min-width: 140px; background: rgba(8, 13, 19, .9); }
   .rect { position: absolute; border: 1px dashed #7dfcff; background: rgba(125, 252, 255, .08); pointer-events: none; z-index: 2; }
   .notice { position: absolute; left: 50%; top: 120px; transform: translateX(-50%); width: min(520px, 90%); background: rgba(24, 18, 6, .94); border: 1px solid var(--warn); padding: 10px 14px; z-index: 4; display: grid; gap: 4px; }
-  .notice p { margin: 0; color: var(--text); } .notice b { color: var(--warn); } .notice button { justify-self: end; min-height: 36px; }
+  .notice p { margin: 0; color: var(--text); } .notice b { color: var(--warn); } .notice :global(.ib) { justify-self: end; }
   :global(.cv[data-view='edit']) { outline: 2px solid color-mix(in srgb, var(--warn) 70%, transparent); outline-offset: -2px; }
 </style>

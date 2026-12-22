@@ -2,6 +2,7 @@
 Captures pleine taille dans shots/acc_*.png."""
 import json, os
 from playwright.sync_api import sync_playwright
+from navigateur import lancer  # SwiftShader par défaut, GPU=1 pour la carte graphique (voir navigateur.py)
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 SH = os.path.join(ROOT, 'shots') + os.sep
 BASE = {"palW": 150, "rightW": 560, "tlH": 100, "vpH": 250, "open": {"pal": True, "graph": True, "vp": True, "panel": True, "tl": True}, "float": {"on": False, "full": False, "rect": {"x": 200, "y": 120, "w": 900, "h": 560}}}
@@ -11,7 +12,7 @@ def check(n, ok, info=''):
     res.append((n, bool(ok))); print(('OK  ' if ok else 'KO  ') + n, info, flush=True)
 
 with sync_playwright() as p:
-    b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
+    b = lancer(p)
     errs = []
     def page(layout=None, size=(1600, 1000), raw=None, keep=False):
         ctx = b.new_context(viewport={'width': size[0], 'height': size[1]})

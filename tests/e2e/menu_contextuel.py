@@ -3,13 +3,13 @@ Clic droit (fond, nœud, lien), chaque action, annulation en un pas, Start/End p
 appui long (événements tactiles synthétisés via CDP : pas un vrai appareil), captures dans shots/menu_*.png."""
 import json, os, sys
 from playwright.sync_api import sync_playwright
+from navigateur import lancer  # SwiftShader par défaut, GPU=1 pour la carte graphique (voir navigateur.py)
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 SH = os.path.join(ROOT, 'shots') + os.sep
 LAYOUT = {"v": 1, "palW": 150, "rightW": 700, "tlH": 110, "vpH": 420, "open": {"pal": True, "graph": True, "vp": True, "panel": True, "tl": True}, "float": {"on": False, "full": False, "rect": {"x": 200, "y": 120, "w": 900, "h": 560}}}
 res = []
 def check(n, ok, info=''):
     res.append((n, bool(ok))); print(('OK  ' if ok else 'KO  ') + n, info, flush=True)
-ARGS = ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']
 
 def boot(b, layout=LAYOUT, **kw):
     ctx = b.new_context(**kw); ctx.add_init_script("localStorage.setItem('sceneflow.layout.v1', %r)" % json.dumps(layout))
@@ -19,7 +19,7 @@ def boot(b, layout=LAYOUT, **kw):
     return ctx, pg
 
 with sync_playwright() as p:
-    b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=ARGS)
+    b = lancer(p)
     ctx, pg = boot(b, viewport={'width': 1800, 'height': 1000})
     W = lambda ms=250: pg.wait_for_timeout(ms)
     N = lambda: pg.evaluate("__app.graph.nodes.length")
@@ -40,7 +40,7 @@ with sync_playwright() as p:
         return w['x'] + 20, w['y'] + w['height'] - 20
     # le contrôle viewport : le graphe doit être assez grand pour les captures
     g = box('.svelte-flow__pane'); check('graphe visible et assez grand', g['width'] > 500 and g['height'] > 300, str(g))
-    pg.evaluate("document.querySelector('.tools button:nth-child(1)').click()"); W(600)
+    pg.evaluate("document.querySelector('button[aria-label=\"Sélection\"]').click()"); W(600)
 
     # ── 1. fond : Créer ▸ familles, Coller ici, Tout sélectionner
     ex, ey = empty_point(); rclick(ex, ey)
@@ -113,7 +113,7 @@ with sync_playwright() as p:
     pg.keyboard.press('Control+z'); W(400); check('un seul Ctrl+Z annule tout le collage multiple', N() == n0 and Lk() == l0)
 
     # ── 5. lien
-    pg.evaluate("__app.select(null)"); pg.evaluate("document.querySelector('.tools button:nth-child(1)').click()"); W(600)
+    pg.evaluate("__app.select(null)"); pg.evaluate("document.querySelector('button[aria-label=\"Sélection\"]').click()"); W(600)
     pt = pg.evaluate("""(()=>{const e=document.querySelector('.svelte-flow__edge[data-id^="env"]'); const path=[...e.querySelectorAll('path')].find(p=>p.getTotalLength()>10); const q=path.getPointAtLength(path.getTotalLength()*0.5); const m=path.getScreenCTM(); return [m.a*q.x+m.c*q.y+m.e, m.b*q.x+m.d*q.y+m.f, e.getAttribute('data-id')]})()""")
     rclick(pt[0], pt[1]); L = labels()
     check('clic droit sur un lien : seulement « Supprimer le lien »', [a for a, _, _ in L] == ['deleteLink'], str(L))
@@ -134,7 +134,7 @@ with sync_playwright() as p:
     # ── 7. bords de la fenêtre (vue étroite 800 px : le graphe occupe toute la largeur)
     vw, vh = 800, 900
     ctx2, p2 = boot(b, viewport={'width': vw, 'height': vh}); W2 = lambda ms=300: p2.wait_for_timeout(ms)
-    p2.locator('.svelte-flow').first.scroll_into_view_if_needed(); p2.evaluate("document.querySelector('.tools button:nth-child(1)').click()"); W2(700)
+    p2.locator('.svelte-flow').first.scroll_into_view_if_needed(); p2.evaluate("document.querySelector('button[aria-label=\"Sélection\"]').click()"); W2(700)
     g = p2.locator('.svelte-flow__pane').first.bounding_box()
     ex_, ey_ = g['x'] + g['width'] - 10, g['y'] + g['height'] * 0.5
     p2.mouse.click(ex_, ey_, button='right'); W2()
@@ -202,7 +202,7 @@ with sync_playwright() as p:
     cdp = ctx.new_cdp_session(pg); W = lambda ms=250: pg.wait_for_timeout(ms)
     coarse = pg.evaluate("matchMedia('(pointer: coarse)').matches"); check('émulation tactile : pointer: coarse', coarse)
     # vue étroite : ouvrir le graphe lisible
-    pg.locator('.svelte-flow').first.scroll_into_view_if_needed(); pg.evaluate("document.querySelector('.tools button:nth-child(1)').click()"); W(700)
+    pg.locator('.svelte-flow').first.scroll_into_view_if_needed(); pg.evaluate("document.querySelector('button[aria-label=\"Sélection\"]').click()"); W(700)
     def tstart(pts): cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y, 'id': i} for i, (x, y) in enumerate(pts)]})
     def tmove(pts): cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x, 'y': y, 'id': i} for i, (x, y) in enumerate(pts)]})
     def tend(): cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})

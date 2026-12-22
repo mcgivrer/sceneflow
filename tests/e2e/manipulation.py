@@ -1,5 +1,6 @@
 """Manipulation 3D de bout en bout (lot 3). Usage : npm run build puis python3 tests/e2e/manipulation.py"""
 from playwright.sync_api import sync_playwright
+from navigateur import lancer  # SwiftShader par défaut, GPU=1 pour la carte graphique (voir navigateur.py)
 import json, sys, os
 # disposition mémorisée : colonne de droite large (le script n'injecte plus de CSS)
 LAYOUT = {"v": 1, "palW": 150, "rightW": 960, "tlH": 110, "vpH": 640, "open": {"pal": True, "graph": True, "vp": True, "panel": True, "tl": True}, "float": {"on": False, "full": False, "rect": {"x": 200, "y": 120, "w": 900, "h": 560}}}
@@ -9,7 +10,7 @@ res=[]
 def check(name, ok, info=''):
     res.append((name, bool(ok), info)); print(('OK  ' if ok else 'KO  ')+name, info)
 with sync_playwright() as p:
-    b=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
+    b = lancer(p)
     ctx=b.new_context(viewport={'width':1800,'height':1000}); ctx.add_init_script("localStorage.setItem('sceneflow.layout.v1', %r)" % json.dumps(LAYOUT)); pg=ctx.new_page()
     logs=[]; pg.on('console',lambda m: logs.append(m.text) if m.type=='error' else None); pg.on('pageerror',lambda e: logs.append('PE '+str(e)))
     pg.goto('file://'+ROOT+'/dist/index.html?debug'); pg.wait_for_timeout(1800)
@@ -122,15 +123,15 @@ with sync_playwright() as p:
     pg.keyboard.press('Escape')
     sel_n=pg.locator('select.camsel'); print('camsel', sel_n.count(), pg.evaluate("__app.cameraNodes"))
     cn=pg.evaluate("__app.camNode"); p0=pgraph(cn,'pos')
-    pg.click('button:has-text("Caler le plan sur cette vue")'); wait(1200)
+    pg.click('button[aria-label="Caler le plan"]'); wait(1200)
     check('caler le plan écrit pos du nœud caméra', pgraph(cn,'pos')!=p0, f"{cn}: {p0} -> {pgraph(cn,'pos')} look={pgraph(cn,'look')} lens={pgraph(cn,'lens')}")
     check('retour automatique à la vue du plan', pg.evaluate("__app.viewMode")=='plan')
     pg.screenshot(path=SH+'manip_plan_cale.png')
     pg.keyboard.press('Control+z'); wait(900); check('annuler le calage', pgraph(cn,'pos')==p0)
-    pg.click('button:has-text("Vue d\'édition")'); wait(300); pg.click('button:has-text("Revenir à la vue du plan")'); wait(300)
+    pg.click('button[aria-label="Vue d’édition"]'); wait(300); pg.click('button[aria-label="Vue du plan"]'); wait(300)
     check('bouton Revenir à la vue du plan', pg.evaluate("__app.viewMode")=='plan')
     # --- perf
     pg.evaluate("__app.t=6"); wait(500)
-    fps=pg.evaluate("__stage.fps"); print('fps swiftshader', fps)
+    fps=pg.evaluate("__stage.fps"); print('fps', fps)
     print('erreurs console:', [l for l in logs if 'GL Driver' not in l][:5])
     ko=[r for r in res if not r[1]]; print('RESULT', len(res)-len(ko), '/', len(res), 'KO:', [k[0] for k in ko])

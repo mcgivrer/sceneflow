@@ -1,0 +1,552 @@
+[
+ {
+  "id": "mode-wire",
+  "label": "Trait",
+  "tip": "Trait : arêtes seules",
+  "group": "modes",
+  "svg": "<path d=\"M12 3l8 4.5v9L12 21l-8-4.5v-9z\"/><path d=\"M12 3v18M4 7.5l16 9M20 7.5l-16 9\"/>"
+ },
+ {
+  "id": "mode-face",
+  "label": "Face",
+  "tip": "Face : volumes unis",
+  "group": "modes",
+  "svg": "<path d=\"M12 3l8 4.5-8 4.5-8-4.5z\" fill=\"currentColor\" stroke=\"none\" opacity=\"0.85\"/><path d=\"M4 7.5l8 4.5v9l-8-4.5z\" fill=\"currentColor\" stroke=\"none\" opacity=\"0.45\"/><path d=\"M20 7.5L12 12v9l8-4.5z\" fill=\"currentColor\" stroke=\"none\" opacity=\"0.15\"/><path d=\"M12 3l8 4.5v9L12 21l-8-4.5v-9z\"/>"
+ },
+ {
+  "id": "mode-shadow",
+  "label": "Ombre",
+  "tip": "Ombre : volumes et ombres portées",
+  "group": "modes",
+  "svg": "<circle cx=\"10\" cy=\"9\" r=\"6\"/><path d=\"M14.24 4.76a6 6 0 0 1-8.48 8.48A8.5 8.5 0 0 0 14.24 4.76z\" fill=\"currentColor\" stroke=\"none\" opacity=\"0.45\"/><ellipse cx=\"14\" cy=\"19\" rx=\"7.5\" ry=\"2.4\" fill=\"currentColor\" stroke=\"none\"/>"
+ },
+ {
+  "id": "mode-material",
+  "label": "Matériau",
+  "tip": "Matériau : textures sans effets",
+  "group": "modes",
+  "svg": "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M12 3.5A8.5 8.5 0 0 1 20.5 12Q16 13.6 12 13.6Q13.4 8 12 3.5z\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M3.5 12A8.5 8.5 0 0 0 12 20.5Q13.4 17 12 13.6Q8 13.6 3.5 12z\" fill=\"currentColor\" stroke=\"none\"/>"
+ },
+ {
+  "id": "mode-render",
+  "label": "Rendu",
+  "tip": "Rendu : image finale, météo et ambiance",
+  "group": "modes",
+  "svg": "<path d=\"M3 4.5h18v15H3z\"/><path d=\"M3.5 19l5.5-7 4 4.5 2.5-2.5 5 5z\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"15.8\" cy=\"9\" r=\"1.9\" fill=\"currentColor\" stroke=\"none\"/>"
+ },
+ {
+  "id": "options",
+  "label": "Options",
+  "tip": "Options d’ombres et d’éclairage",
+  "group": "vue",
+  "svg": "<path d=\"M3 6h9M17 6h4M3 12h2M10 12h11M3 18h10M18 18h3\"/><path d=\"M12.5 3.8h4v4.4h-4zM5.5 9.8h4v4.4h-4zM13.5 15.8h4v4.4h-4z\"/>"
+ },
+ {
+  "id": "detach",
+  "label": "Détacher",
+  "tip": "Détacher en panneau flottant",
+  "group": "vue",
+  "svg": "<path d=\"M7 15H3V3h13v3\" stroke-dasharray=\"2.2 2.6\" stroke-linecap=\"butt\"/><path d=\"M8 9h13v12H8z\"/><path d=\"M8 9h13v3.4H8z\" fill=\"currentColor\" stroke=\"none\"/>"
+ },
+ {
+  "id": "attach",
+  "label": "Rattacher",
+  "tip": "Rattacher à la disposition",
+  "group": "vue",
+  "svg": "<path d=\"M3 4h18v16H3z\"/><path d=\"M15 4h6v16h-6z\" fill=\"currentColor\" stroke=\"none\" opacity=\"0.85\"/><path d=\"M5.8 12h5.7M9.3 9.2l2.8 2.8-2.8 2.8\"/>"
+ },
+ {
+  "id": "maximize",
+  "label": "Agrandir",
+  "tip": "Agrandir la vue 3D",
+  "group": "vue",
+  "svg": "<path d=\"M14 4h6v6M10 20H4v-6M19.5 4.5L14 10M4.5 19.5L10 14\"/>"
+ },
+ {
+  "id": "restore",
+  "label": "Restaurer",
+  "tip": "Restaurer la disposition",
+  "group": "vue",
+  "svg": "<path d=\"M20 10h-6V4M4 14h6v6M14.5 9.5L20 4M9.5 14.5L4 20\"/>"
+ },
+ {
+  "id": "more",
+  "label": "Plus",
+  "tip": "Autres commandes",
+  "group": "vue",
+  "svg": "<path d=\"M3.5 10.5h3v3h-3zM10.5 10.5h3v3h-3zM17.5 10.5h3v3h-3z\" fill=\"currentColor\" stroke=\"none\"/>"
+ },
+ {
+  "id": "select",
+  "label": "Sélection",
+  "tip": "Sélection seule",
+  "group": "outils",
+  "svg": "<path d=\"M5 3l14 8.2-6.2 1.6L9.6 19z\" fill=\"currentColor\" stroke=\"none\" opacity=\"0.25\"/><path d=\"M5 3l14 8.2-6.2 1.6L9.6 19zM13.4 13.4l5 6.1\"/>",
+  "key": "Q"
+ },
+ {
+  "id": "move",
+  "label": "Déplacer",
+  "tip": "Déplacer",
+  "group": "outils",
+  "svg": "<path d=\"M12 4v16M4 12h16M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3\"/>",
+  "key": "W"
+ },
+ {
+  "id": "rotate",
+  "label": "Tourner",
+  "tip": "Tourner",
+  "group": "outils",
+  "svg": "<path d=\"M18.6 16.8A8.2 8.2 0 1 1 20.2 12\"/><path d=\"M17 9.6l3.2 3.2 2.6-3.4\"/><path d=\"M10 10h4v4h-4z\" fill=\"currentColor\" stroke=\"none\"/>",
+  "key": "E"
+ },
+ {
+  "id": "space-world",
+  "label": "Repère monde",
+  "tip": "Repère : monde",
+  "group": "outils",
+  "svg": "<path d=\"M5 19V4.5M5 19h14.5M2.4 7L5 4.4 7.6 7M17 16.4l2.6 2.6-2.6 2.6\"/><circle cx=\"14\" cy=\"9.6\" r=\"4.8\"/><ellipse cx=\"14\" cy=\"9.6\" rx=\"2\" ry=\"4.8\" stroke-width=\"1.2\"/><path d=\"M9.4 9.6h9.2\" stroke-width=\"1.2\"/>"
+ },
+ {
+  "id": "space-local",
+  "label": "Repère local",
+  "tip": "Repère : local (premier objet sélectionné)",
+  "group": "outils",
+  "svg": "<g transform=\"rotate(-18 12 12)\"><path d=\"M5 19V4.5M5 19h14.5M2.4 7L5 4.4 7.6 7M17 16.4l2.6 2.6-2.6 2.6\"/><path d=\"M8.8 8.8h6.6v6.6H8.8z\" fill=\"currentColor\" stroke=\"none\"/></g>"
+ },
+ {
+  "id": "snap-on",
+  "label": "Aimant actif",
+  "tip": "Aimantation active : grille et angle",
+  "group": "outils",
+  "svg": "<path d=\"M5 4h4.5v8.5a2.5 2.5 0 0 0 5 0V4H19v8.5a7 7 0 0 1-14 0z\"/><path d=\"M5 4h4.5v4H5zM14.5 4H19v4h-4.5z\" fill=\"currentColor\" stroke=\"none\"/>"
+ },
+ {
+  "id": "snap-off",
+  "label": "Aimant inactif",
+  "tip": "Aimantation inactive",
+  "group": "outils",
+  "svg": "<path d=\"M5 4h4.5v8.5a2.5 2.5 0 0 0 5 0V4H19v8.5a7 7 0 0 1-14 0z\" opacity=\".55\"/><path d=\"M3 21L21 3\" stroke-width=\"2\"/>"
+ },
+ {
+  "id": "view-edit",
+  "label": "Vue d’édition",
+  "tip": "Caméra libre : orbite, zoom, panoramique",
+  "group": "camera",
+  "svg": "<path d=\"M2.5 12Q7 5.5 12 5.5T21.5 12Q17 18.5 12 18.5T2.5 12z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/><circle cx=\"12\" cy=\"12\" r=\"1.3\" fill=\"currentColor\" stroke=\"none\"/>"
+ },
+ {
+  "id": "view-plan",
+  "label": "Vue du plan",
+  "tip": "Revenir à la caméra du scénario",
+  "group": "camera",
+  "svg": "<path d=\"M3 10h18v10H3z\"/><path d=\"M3 10l-.6-3.6L20 3.4l.6 3.6z\"/><path d=\"M6.6 5.7l2.8 3M11.4 4.9l2.8 3M16.2 4.1l2.8 3\" stroke-linecap=\"butt\"/><path d=\"M10 12.6l5 2.4-5 2.4z\" fill=\"currentColor\" stroke=\"none\"/>"
+ },
+ {
+  "id": "plan-from-view",
+  "label": "Caler le plan",
+  "tip": "Caler le plan sur cette vue",
+  "group": "camera",
+  "svg": "<path d=\"M3 7V3h4M17 3h4v4M21 17v4h-4M7 21H3v-4\"/><path d=\"M6 9h7.5v6H6z\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M14.5 11.4l3.5-2v5.2l-3.5-2z\" fill=\"currentColor\" stroke=\"none\"/>"
+ },
+ {
+  "id": "look-preview",
+  "label": "Aperçu ambiance",
+  "tip": "Afficher l’ambiance de rendu du plan",
+  "group": "camera",
+  "svg": "<circle cx=\"12\" cy=\"8.6\" r=\"5.1\"/><circle cx=\"8.4\" cy=\"14.9\" r=\"5.1\"/><circle cx=\"15.6\" cy=\"14.9\" r=\"5.1\"/><path d=\"M12 11.25a5.1 5.1 0 0 1 1.45 3.65A5.1 5.1 0 0 1 12 18.5a5.1 5.1 0 0 1-1.45-3.6A5.1 5.1 0 0 1 12 11.25z\" fill=\"currentColor\" stroke=\"none\"/>"
+ },
+ {
+  "id": "ok",
+  "label": "OK",
+  "tip": "Fermer l’avis",
+  "group": "camera",
+  "svg": "<path d=\"M4.5 12.5l5 5L19.5 7\" stroke-width=\"2\"/>"
+ },
+ {
+  "id": "undo",
+  "label": "Annuler",
+  "tip": "Annuler",
+  "group": "entete",
+  "svg": "<path d=\"M8 4L3.8 8.2 8 12.4M4.5 8.2H14a5.5 5.5 0 0 1 0 11H8\"/>",
+  "key": "Ctrl+Z"
+ },
+ {
+  "id": "redo",
+  "label": "Rétablir",
+  "tip": "Rétablir",
+  "group": "entete",
+  "svg": "<path d=\"M16 4l4.2 4.2L16 12.4M19.5 8.2H10a5.5 5.5 0 0 0 0 11h6\"/>",
+  "key": "Ctrl+Y"
+ },
+ {
+  "id": "run-view",
+  "label": "Exécution",
+  "tip": "Vue exécution : état des nœuds",
+  "group": "entete",
+  "svg": "<path d=\"M5.5 5h13v14h-13zM2 12h3M19 12h3\"/><path d=\"M9.8 8.4l5.4 3.6-5.4 3.6z\" fill=\"currentColor\" stroke=\"none\"/>"
+ },
+ {
+  "id": "layout",
+  "label": "Disposition",
+  "tip": "Afficher, replier ou réinitialiser les vues",
+  "group": "entete",
+  "svg": "<path d=\"M3 4h18v16H3zM8.5 4v11M3 15h18\"/><path d=\"M15 4h6v11h-6z\" fill=\"currentColor\" stroke=\"none\" opacity=\"0.45\"/>"
+ },
+ {
+  "id": "example",
+  "label": "Exemple",
+  "tip": "Recharger le scénario d’exemple",
+  "group": "entete",
+  "svg": "<path d=\"M12 6.5Q8 4 3 4.5v14Q8 18 12 20.5 16 18 21 18.5v-14Q16 4 12 6.5zM12 6.5v14\"/>"
+ },
+ {
+  "id": "generate",
+  "label": "Générer",
+  "tip": "Générer la scène depuis la description",
+  "group": "entete",
+  "svg": "<path d=\"M10 3.5l2 6.5 6.5 2-6.5 2-2 6.5-2-6.5L1.5 12 8 10z\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M18.5 2.5v5M16 5h5\"/>",
+  "key": "Entrée"
+ },
+ {
+  "id": "refine",
+  "label": "Retoucher",
+  "tip": "Retoucher la scène actuelle",
+  "group": "entete",
+  "svg": "<path d=\"M4 20l1-4.5L15.5 5 19 8.5 8.5 19zM13 7.5l3.5 3.5\"/><path d=\"M4 20l1-4.5L8.5 19z\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M20 14.5v5M17.5 17h5\"/>"
+ },
+ {
+  "id": "cancel",
+  "label": "Interrompre",
+  "tip": "Interrompre la génération",
+  "group": "entete",
+  "svg": "<path d=\"M8 3h8l5 5v8l-5 5H8l-5-5V8z\"/><path d=\"M9 9l6 6M15 9l-6 6\"/>",
+  "key": "Échap"
+ },
+ {
+  "id": "history",
+  "label": "Historique",
+  "tip": "Historique des demandes",
+  "group": "entete",
+  "svg": "<path d=\"M4.6 7.6A8.5 8.5 0 1 1 3.5 12\"/><path d=\"M4 3.4v4.8h4.8M12 7.5V12l3.5 2.5\"/>"
+ },
+ {
+  "id": "help",
+  "label": "Aide",
+  "tip": "Aide et exemples",
+  "group": "entete",
+  "svg": "<path d=\"M8 3h8l5 5v8l-5 5H8l-5-5V8z\"/><path d=\"M9.3 9.6V8h5.4v3.2L12 12.6v1.2\"/><path d=\"M11 16h2v2h-2z\" fill=\"currentColor\" stroke=\"none\"/>"
+ },
+ {
+  "id": "fit",
+  "label": "Recadrer",
+  "tip": "Recadrer le graphe",
+  "group": "graphe",
+  "svg": "<path d=\"M3 7V3h4M17 3h4v4M21 17v4h-4M7 21H3v-4\"/><path d=\"M7 9h10v6H7z\" fill=\"currentColor\" stroke=\"none\" opacity=\"0.45\"/><path d=\"M7 9h10v6H7z\"/>"
+ },
+ {
+  "id": "arrange",
+  "label": "Réorganiser",
+  "tip": "Réorganiser automatiquement",
+  "group": "graphe",
+  "svg": "<path d=\"M2.5 9h6v6h-6zM15.5 3h6v6h-6zM15.5 15h6v6h-6z\"/><path d=\"M8.5 12H12M15 6h-3v12h3\"/>"
+ },
+ {
+  "id": "create",
+  "label": "Créer",
+  "tip": "Créer un nœud",
+  "group": "graphe",
+  "svg": "<path d=\"M4 4h16v16H4zM12 8v8M8 12h8\"/>"
+ },
+ {
+  "id": "copy",
+  "label": "Copier",
+  "tip": "Copier",
+  "group": "graphe",
+  "svg": "<path d=\"M8.5 8.5H20V21H8.5z\"/><path d=\"M5.5 15.5H4V3h11.5v2.5\"/>",
+  "key": "Ctrl+C"
+ },
+ {
+  "id": "cut",
+  "label": "Couper",
+  "tip": "Couper",
+  "group": "graphe",
+  "svg": "<circle cx=\"6\" cy=\"18\" r=\"2.7\"/><circle cx=\"18\" cy=\"18\" r=\"2.7\"/><path d=\"M7.6 15.8L17 3M16.4 15.8L7 3\"/>",
+  "key": "Ctrl+X"
+ },
+ {
+  "id": "paste",
+  "label": "Coller",
+  "tip": "Coller",
+  "group": "graphe",
+  "svg": "<path d=\"M8 5H4.5v16h15V5H16\"/><path d=\"M8 3h8v4.5H8z\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M8 12h8M8 16h5\"/>",
+  "key": "Ctrl+V"
+ },
+ {
+  "id": "duplicate",
+  "label": "Dupliquer",
+  "tip": "Dupliquer",
+  "group": "graphe",
+  "svg": "<path d=\"M8.5 8.5H20.5V20.5H8.5z\"/><path d=\"M5.5 15.5h-2v-12h12v2\"/><path d=\"M14.5 11.5v6M11.5 14.5h6\"/>",
+  "key": "Ctrl+D"
+ },
+ {
+  "id": "delete",
+  "label": "Supprimer",
+  "tip": "Supprimer",
+  "group": "graphe",
+  "svg": "<path d=\"M4 6.5h16M9 6V3.5h6V6M6 6.5L7 21h10l1-14.5M10 10.5v6.5M14 10.5v6.5\"/>",
+  "key": "Suppr"
+ },
+ {
+  "id": "select-all",
+  "label": "Tout sélectionner",
+  "tip": "Tout sélectionner",
+  "group": "graphe",
+  "svg": "<path d=\"M3.5 3.5h17v17h-17z\" stroke-dasharray=\"2.6 2.25\" stroke-linecap=\"butt\"/><path d=\"M8 8h8v8H8z\" fill=\"currentColor\" stroke=\"none\"/>",
+  "key": "Ctrl+A"
+ },
+ {
+  "id": "node-start",
+  "label": "Start",
+  "tip": "Départ du scénario",
+  "group": "noeuds",
+  "svg": "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M9.8 7.8l6.4 4.2-6.4 4.2z\" fill=\"currentColor\" stroke=\"none\"/>"
+ },
+ {
+  "id": "node-end",
+  "label": "End",
+  "tip": "Fin du scénario",
+  "group": "noeuds",
+  "svg": "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M8.6 8.6h6.8v6.8H8.6z\" fill=\"currentColor\" stroke=\"none\"/>"
+ },
+ {
+  "id": "node-loop",
+  "label": "Boucle",
+  "tip": "Répète un ensemble de nœuds",
+  "group": "noeuds",
+  "svg": "<path d=\"M4 11V6h15M16 3l3.2 3L16 9M20 13v5H5M8 15l-3.2 3L8 21\"/>"
+ },
+ {
+  "id": "node-wait",
+  "label": "Attente",
+  "tip": "Attend une durée",
+  "group": "noeuds",
+  "svg": "<path d=\"M5 3h14M5 21h14M7 3v3.5L12 12l5-5.5V3M7 21v-3.5L12 12l5 5.5V21\"/><path d=\"M8.2 20.2L12 16l3.8 4.2z\" fill=\"currentColor\" stroke=\"none\"/>"
+ },
+ {
+  "id": "node-environment",
+  "label": "Environnement",
+  "tip": "Décor, heure, météo et saison",
+  "group": "noeuds",
+  "svg": "<path d=\"M7 15a5 5 0 0 1 10 0z\" fill=\"currentColor\" stroke=\"none\" opacity=\"0.45\"/><path d=\"M7 15a5 5 0 0 1 10 0M2.5 15h19M6 19h12M12 6.5V3.5M5.8 8.8L3.9 6.9M18.2 8.8l1.9-1.9\"/>"
+ },
+ {
+  "id": "node-object",
+  "label": "Objet",
+  "tip": "Crée un objet 3D",
+  "group": "noeuds",
+  "svg": "<path d=\"M12 3l8 4.5v9L12 21l-8-4.5v-9z\"/><path d=\"M4.4 7.7L12 12l7.6-4.3M12 12v8.6\"/>"
+ },
+ {
+  "id": "node-light",
+  "label": "Lumière",
+  "tip": "Crée une source de lumière",
+  "group": "noeuds",
+  "svg": "<path d=\"M9 16.5v-2A6.2 6.2 0 1 1 15 14.5v2z\"/><path d=\"M9.5 19.5h5M10.8 22h2.4\"/><path d=\"M12 16v-5M9.8 9l2.2 2.2L14.2 9\"/>"
+ },
+ {
+  "id": "node-camera",
+  "label": "Caméra",
+  "tip": "Plan : cadre, focale, ambiance",
+  "group": "noeuds",
+  "svg": "<path d=\"M3 7.5h11v9H3z\"/><path d=\"M14 10.5l6-3v9l-6-3\"/><circle cx=\"6.5\" cy=\"12\" r=\"1.6\" fill=\"currentColor\" stroke=\"none\"/>"
+ },
+ {
+  "id": "node-animate",
+  "label": "Animer",
+  "tip": "Déplace ou fait tourner une cible",
+  "group": "noeuds",
+  "svg": "<path d=\"M4.5 18C8 18 8 6.5 12 6.5S16 18 19.5 18\"/><path d=\"M4.5 15l3 3-3 3-3-3zM12 3.5l3 3-3 3-3-3zM19.5 15l3 3-3 3-3-3z\" fill=\"currentColor\" stroke=\"none\"/>"
+ },
+ {
+  "id": "node-script",
+  "label": "Script JS",
+  "tip": "Fonction pure du temps",
+  "group": "noeuds",
+  "svg": "<path d=\"M9 3.5H6.5v6L4 12l2.5 2.5v6H9M15 3.5h2.5v6L20 12l-2.5 2.5v6H15\"/><path d=\"M11 11h2v2h-2z\" fill=\"currentColor\" stroke=\"none\"/>"
+ },
+ {
+  "id": "to-start",
+  "label": "Début",
+  "tip": "Retour au début",
+  "group": "temps",
+  "svg": "<path d=\"M5 5v14\"/><path d=\"M19 5v14L8 12z\" fill=\"currentColor\" stroke=\"none\"/>"
+ },
+ {
+  "id": "play",
+  "label": "Lecture",
+  "tip": "Lecture",
+  "group": "temps",
+  "svg": "<path d=\"M6.5 4l13 8-13 8z\" fill=\"currentColor\" stroke=\"none\"/>",
+  "key": "Espace"
+ },
+ {
+  "id": "pause",
+  "label": "Pause",
+  "tip": "Pause",
+  "group": "temps",
+  "svg": "<path d=\"M6 4h4v16H6zM14 4h4v16h-4z\" fill=\"currentColor\" stroke=\"none\"/>",
+  "key": "Espace"
+ },
+ {
+  "id": "seed",
+  "label": "Graine",
+  "tip": "Nouvelle graine aléatoire",
+  "group": "temps",
+  "svg": "<path d=\"M4 4h16v16H4z\"/><path d=\"M7 7h2.6v2.6H7zM14.4 7H17v2.6h-2.6zM10.7 10.7h2.6v2.6h-2.6zM7 14.4h2.6V17H7zM14.4 14.4H17V17h-2.6z\" fill=\"currentColor\" stroke=\"none\"/>"
+ },
+ {
+  "id": "view-palette",
+  "label": "Palette",
+  "tip": "Palette de nœuds",
+  "group": "vues",
+  "svg": "<path d=\"M4 4h6.5v6.5H4zM13.5 13.5H20V20h-6.5z\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4z\"/>"
+ },
+ {
+  "id": "view-graph",
+  "label": "Graphe",
+  "tip": "Graphe de nœuds",
+  "group": "vues",
+  "svg": "<path d=\"M2.5 4h7v5h-7zM14.5 15h7v5h-7zM14.5 4h7v5h-7z\"/><path d=\"M9.5 6.5H12v11h2.5\"/><path d=\"M14.5 4h7v5h-7z\" fill=\"currentColor\" stroke=\"none\" opacity=\"0.45\"/><path d=\"M12 6.5h2.5\"/>"
+ },
+ {
+  "id": "view-3d",
+  "label": "Vue 3D",
+  "tip": "Vue 3D",
+  "group": "vues",
+  "svg": "<path d=\"M3 4h18v16H3z\"/><path d=\"M12 7.2l4.4 2.4v4.9L12 17l-4.4-2.5V9.6zM7.8 9.7L12 12l4.2-2.3M12 12v4.8\" stroke-width=\"1.2\"/>"
+ },
+ {
+  "id": "view-timeline",
+  "label": "Timeline",
+  "tip": "Timeline",
+  "group": "vues",
+  "svg": "<path d=\"M3 7.5h7v3H3zM8 12.5h10v3H8zM5 17.5h7v3H5z\" fill=\"currentColor\" stroke=\"none\" opacity=\"0.55\"/><path d=\"M14 6v15\"/><path d=\"M10.8 2.5h6.4v2.2L14 7.6l-3.2-2.9z\" fill=\"currentColor\" stroke=\"none\"/>"
+ },
+ {
+  "id": "view-inspector",
+  "label": "Inspecteur",
+  "tip": "Inspecteur",
+  "group": "vues",
+  "svg": "<path d=\"M9 20H4V4h13v4M7 8h6M7 12h3\"/><circle cx=\"14.8\" cy=\"14.3\" r=\"3.9\"/><path d=\"M17.8 17.3l3.2 3.2\" stroke-width=\"2\"/>"
+ },
+ {
+  "id": "view-materials",
+  "label": "Matériaux",
+  "tip": "Banque de matériaux",
+  "group": "vues",
+  "svg": "<circle cx=\"8.3\" cy=\"8.3\" r=\"5\"/><circle cx=\"15.7\" cy=\"15.7\" r=\"5\"/><path d=\"M12.2 12.2a5 5 0 0 1 7 7 7.6 7.6 0 0 1-7-7z\" fill=\"currentColor\" stroke=\"none\" opacity=\"0.0\"/><path d=\"M5.2 8.3a3.1 3.1 0 0 1 3.1-3.1\" stroke-width=\"1.6\"/><path d=\"M20.7 15.7a5 5 0 0 1-10 0q5 2.6 10 0z\" fill=\"currentColor\" stroke=\"none\"/>"
+ },
+ {
+  "id": "view-dsl",
+  "label": "DSL",
+  "tip": "Éditeur DSL",
+  "group": "vues",
+  "svg": "<path d=\"M14 3H5v18h14V8zM14 3v5h5\"/><path d=\"M8 12h3M10 15h5M10 18h3\" stroke-linecap=\"butt\"/>"
+ },
+ {
+  "id": "view-problems",
+  "label": "Problèmes",
+  "tip": "Problèmes",
+  "group": "vues",
+  "svg": "<path d=\"M12 3.5L21.5 20h-19z\"/><path d=\"M12 9.5v4.5\"/><path d=\"M11 16h2v2h-2z\" fill=\"currentColor\" stroke=\"none\"/>"
+ },
+ {
+  "id": "grip",
+  "label": "Poignée",
+  "tip": "Déplacer la vue",
+  "group": "panneaux",
+  "svg": "<path d=\"M7.5 4h3v3h-3zM13.5 4h3v3h-3zM7.5 10.5h3v3h-3zM13.5 10.5h3v3h-3zM7.5 17h3v3h-3zM13.5 17h3v3h-3z\" fill=\"currentColor\" stroke=\"none\"/>"
+ },
+ {
+  "id": "fullscreen",
+  "label": "Plein écran",
+  "tip": "Plein écran",
+  "group": "panneaux",
+  "svg": "<path d=\"M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6\"/>"
+ },
+ {
+  "id": "up",
+  "label": "Monter",
+  "tip": "Monter la section",
+  "group": "panneaux",
+  "svg": "<path d=\"M4 4h16M12 20V9M7 13l5-5 5 5\"/>",
+  "key": "Alt+↑"
+ },
+ {
+  "id": "down",
+  "label": "Descendre",
+  "tip": "Descendre la section",
+  "group": "panneaux",
+  "svg": "<path d=\"M4 20h16M12 4v11M7 11l5 5 5-5\"/>",
+  "key": "Alt+↓"
+ },
+ {
+  "id": "expand",
+  "label": "Déplier",
+  "tip": "Déplier",
+  "group": "panneaux",
+  "svg": "<path d=\"M9 5l7 7-7 7\"/>"
+ },
+ {
+  "id": "collapse",
+  "label": "Replier",
+  "tip": "Replier",
+  "group": "panneaux",
+  "svg": "<path d=\"M5 9l7 7 7-7\"/>"
+ },
+ {
+  "id": "close",
+  "label": "Fermer",
+  "tip": "Fermer",
+  "group": "panneaux",
+  "svg": "<path d=\"M5.5 5.5l13 13M18.5 5.5l-13 13\"/>",
+  "key": "Échap"
+ },
+ {
+  "id": "open",
+  "label": "Ouvrir",
+  "tip": "Ouvrir un fichier de scène",
+  "group": "panneaux",
+  "svg": "<path d=\"M3 19.5V4.5h6l2 3h8v3\"/><path d=\"M3 19.5l3.5-9H22l-3.5 9z\" fill=\"currentColor\" stroke=\"none\" opacity=\"0.25\"/><path d=\"M3 19.5l3.5-9H22l-3.5 9z\"/>"
+ },
+ {
+  "id": "edit",
+  "label": "Définir",
+  "tip": "Définir une valeur",
+  "group": "edition",
+  "svg": "<path d=\"M4 20l1-4.5L16 4.5 19.5 8 8.5 19zM13.5 7l3.5 3.5\"/><path d=\"M4 20l1-4.5L8.5 19z\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M13 20h7\"/>"
+ },
+ {
+  "id": "unset",
+  "label": "Inchangé",
+  "tip": "Revenir à « inchangé »",
+  "group": "edition",
+  "svg": "<circle cx=\"12\" cy=\"12\" r=\"7.5\"/><path d=\"M4.5 19.5l15-15\"/>"
+ },
+ {
+  "id": "customize",
+  "label": "Personnaliser",
+  "tip": "Personnaliser une copie du matériau",
+  "group": "edition",
+  "svg": "<path d=\"M13.2 17.4A7 7 0 1 1 17 10.4\"/><path d=\"M5.8 10a4.2 4.2 0 0 1 4.2-4.2\"/><path d=\"M12.5 21.5l.8-3.8 6.2-6.2 3 3-6.2 6.2z\" fill=\"currentColor\" stroke=\"none\" opacity=\"0.35\"/><path d=\"M12.5 21.5l.8-3.8 6.2-6.2 3 3-6.2 6.2z\"/>"
+ },
+ {
+  "id": "reset-layout",
+  "label": "Réinitialiser",
+  "tip": "Réinitialiser la disposition",
+  "group": "edition",
+  "svg": "<path d=\"M4.6 7.6A8.5 8.5 0 1 1 3.5 12\"/><path d=\"M4 3.4v4.8h4.8\"/><path d=\"M8 9.2h3.4v6.4H8zM12.8 9.2H16.4v2.6h-3.6zM12.8 13h3.6v2.6h-3.6z\" fill=\"currentColor\" stroke=\"none\"/>"
+ }
+]

@@ -6,6 +6,7 @@
   import type { Floating } from '../lib/dock';
   import { moveRect, resizeRect } from '../lib/layout';
   import ViewGrip from './ViewGrip.svelte';
+  import IconButton from './IconButton.svelte';
 
   /** Panneau flottant dans la page : déplaçable par l'en-tête, redimensionnable aux bords, ancrable, plein écran. */
   let { f }: { f: Floating } = $props();
@@ -49,8 +50,8 @@
     <span class="dim sz">{Math.round(r.w)} × {Math.round(r.h)}</span>
     <span class="act">
       <ViewGrip view={f.view} />
-      <button class="mini" aria-pressed={f.full} onclick={() => layout.setFull(f.view, !f.full)} title="Plein écran (double-clic sur l'en-tête aussi)">Plein écran</button>
-      <button class="mini" onclick={() => layout.attach(f.view)} title="Rattacher à la disposition">Rattacher</button>
+      <IconButton icon="fullscreen" extra="double-clic sur l'en-tête aussi" pressed={f.full} size={16} onclick={() => layout.setFull(f.view, !f.full)} />
+      <IconButton icon="attach" size={16} onclick={() => layout.attach(f.view)} />
     </span>
   </div>
   <div class="fbody"><div class="slot" data-slot={f.view} use:dockHost={f.view}></div></div>
@@ -62,12 +63,12 @@
   .fbar { display: flex; align-items: center; gap: 8px; padding: 0 4px 0 10px; cursor: move; background: rgba(94, 230, 208, .12); color: var(--accent); letter-spacing: .1em; font-size: 11px; touch-action: none; user-select: none; }
   .fbar:focus-visible { outline: 1px solid var(--accent); outline-offset: -2px; }
   .tt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sz { margin-left: auto; white-space: nowrap; }
-  .act { display: flex; align-items: center; gap: 2px; } .act .mini { min-height: 24px; padding: 0 6px; font-size: 11px; }
+  .act { display: flex; align-items: center; gap: 2px; }
   .fbody { min-height: 0; display: grid; } .slot { min-height: 0; min-width: 0; display: grid; overflow: hidden; }
   .edge { position: absolute; z-index: 6; touch-action: none; }
   .e-n, .e-s { left: 10px; right: 10px; height: 10px; cursor: ns-resize; } .e-n { top: -5px; } .e-s { bottom: -5px; }
   .e-e, .e-w { top: 10px; bottom: 10px; width: 10px; cursor: ew-resize; } .e-e { right: -5px; } .e-w { left: -5px; }
   .e-ne, .e-nw, .e-se, .e-sw { width: 18px; height: 18px; } .e-ne { top: -6px; right: -6px; cursor: nesw-resize; } .e-sw { bottom: -6px; left: -6px; cursor: nesw-resize; }
   .e-nw { top: -6px; left: -6px; cursor: nwse-resize; } .e-se { bottom: -6px; right: -6px; cursor: nwse-resize; }
-  @media (pointer: coarse) { .edge.e-n, .edge.e-s { height: 22px; } .edge.e-e, .edge.e-w { width: 22px; } .act .mini { min-height: 44px; } }
+  @media (pointer: coarse) { .edge.e-n, .edge.e-s { height: 22px; } .edge.e-e, .edge.e-w { width: 22px; } }
 </style>

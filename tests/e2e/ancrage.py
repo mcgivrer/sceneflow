@@ -1,6 +1,7 @@
 """Disposition libre des vues (lot 11) : ancrage aux bords, division de zones, multiples haut/bas, panneaux flottants,
 persistance, clavier, tactile simulé, vue étroite. Usage : npm run build puis python3 tests/e2e/ancrage.py"""
 from playwright.sync_api import sync_playwright
+from navigateur import lancer  # SwiftShader par défaut, GPU=1 pour la carte graphique (voir navigateur.py)
 import json, os
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 SH = os.path.join(ROOT, 'shots') + os.sep
@@ -9,7 +10,7 @@ res = []
 def check(n, ok, info=''):
     res.append((n, bool(ok))); print(('OK  ' if ok else 'KO  ') + n, info, flush=True)
 with sync_playwright() as p:
-    b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
+    b = lancer(p)
     ctx = b.new_context(viewport={'width': 1600, 'height': 960}); pg = ctx.new_page()
     logs = []
     pg.on('console', lambda m: logs.append(m.text) if m.type == 'error' else None); pg.on('pageerror', lambda e: logs.append('PE ' + str(e)))
@@ -116,7 +117,7 @@ with sync_playwright() as p:
     pg.locator('[data-float=dsl] .tt').click(); W(200); check('clic : le panneau passe au premier plan', zi('dsl') > zi('mat'), f"{zi('dsl')} > {zi('mat')}")
     pg.screenshot(path=SH + 'anc_flottants.png'); check('capture anc_flottants', True)
     # rattacher : retour à la dernière zone
-    pg.locator('[data-float=dsl] button:has-text("Rattacher")').click(); W(500)
+    pg.locator('[data-float=dsl] button[aria-label="Rattacher"]').click(); W(500)
     check('Rattacher : DSL revient dans le panneau (dernière zone)', zof('dsl') and zof('dsl')['id'] == 'panel' and pg.locator('[data-float=dsl]').count() == 0)
     # ancrer un panneau flottant par glisser (poignée)
     x, y = pt('left'); drag('mat', x, y, float_=True)
@@ -138,7 +139,7 @@ with sync_playwright() as p:
     check('sélection au clic dans la 3D déplacée', pg.evaluate("[...__app.selEnts]") == ['hero'], str(pg.evaluate("[...__app.selEnts]")))
     check('rendu non vide', len(pg.evaluate("__stage.snapshot()")) > 5000)
     pg.screenshot(path=SH + 'anc_3d_deplacee.png')
-    pg.locator('[data-float=vp] button:has-text("Rattacher")').click(); W(600)
+    pg.locator('[data-float=vp] button[aria-label="Rattacher"]').click(); W(600)
     check('Rattacher : la 3D retrouve sa place et sa taille d\'avant le détachement', zof('vp') and all(abs(zof('vp')[k] - vr[k]) < 2 for k in 'xywh'), str([zof('vp'), vr]))
     reset()
 

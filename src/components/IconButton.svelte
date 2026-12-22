@@ -6,10 +6,10 @@
 
   /** Bouton-icône : nom accessible = libellé de l'icône, bulle = « tip (raccourci) » (+ précision `extra`), état actif visible (couleur, fond et filet).
    *  `pressed` : bouton à bascule (aria-pressed) ; `active` : état visible sans aria-pressed (le nom change déjà avec l'état). */
-  let { icon, pressed, active, primary = false, disabled = false, extra, onclick, id, size = 18, label, busy }:
-    { icon: IconId; pressed?: boolean; active?: boolean; primary?: boolean; disabled?: boolean; extra?: string; onclick?: (e: MouseEvent) => void; id?: string; size?: number; label?: string; busy?: boolean } = $props();
+  let { icon, pressed, active, primary = false, disabled = false, extra, tip: tipText, onclick, id, size = 18, label, busy }:
+    { icon: IconId; pressed?: boolean; active?: boolean; primary?: boolean; disabled?: boolean; extra?: string; tip?: string; onclick?: (e: MouseEvent) => void; id?: string; size?: number; label?: string; busy?: boolean } = $props();
   const d = $derived(ICONS[icon]);
-  const text = $derived(extra ? d.tip + ' : ' + extra : d.tip);
+  const text = $derived(extra ? (tipText ?? d.tip) + ' : ' + extra : (tipText ?? d.tip));
 </script>
 
 <button type="button" class="ib" class:on={pressed === true || active === true} class:primary class:busy {id} {disabled} aria-label={label ?? d.label} aria-pressed={pressed} aria-busy={busy} data-icon={icon} {onclick} use:tip={{ text, shortcut: d.key }}>

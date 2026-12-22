@@ -178,6 +178,8 @@ Le nœud **Caméra** a un paramètre **Ambiance de rendu** (liste, « Standard �
 - **Mode démo / Nano** : mots-clés nolan, imax, kubrick, noir et blanc, sépia, VHS, CRT, super 8, technicolor, vision nocturne, kodak, villeneuve (scène ou retouche « passe en sépia ») ; le schéma JSON de l'intention contient l'enum des ambiances.
 - Le grain et le pompage dépendent du temps de la timeline (déterministes, aucune horloge réelle).
 
+**Ambiance d'ouverture** : si le premier plan du scénario est une coupe franche (durée nulle), son ambiance vaut dès t = 0, et non à partir de l'instant où la caméra est atteinte : la choisir change tout de suite l'image. Pour un plan dont l'ambiance n'est pas celle affichée, l'inspecteur indique « Visible à X s, quand ce plan démarre. » et propose le bouton « Aller à ce plan ».
+
 ## Icônes et infobulles (lot 12)
 
 Les boutons d'action sont des **icônes** (SVG en ligne, aucune dépendance ni réseau) ; seuls restent en texte les libellés qui n'ont pas de pictogramme clair (voir plus bas).

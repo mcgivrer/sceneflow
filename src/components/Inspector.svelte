@@ -1,5 +1,7 @@
 <script lang="ts">
   import LookThumb from './LookThumb.svelte';
+  import IconButton from './IconButton.svelte';
+  import { evalTrack } from '../lib/tracks';
   import { app } from '../lib/app.svelte';
   import { KINDS, LABELS, EASES, DEFAULT_SCRIPT } from '../lib/catalog';
   import type { ParamSpec } from '../lib/catalog';
@@ -104,7 +106,12 @@
             {#each p.options ?? [] as o}<option value={o}>{optLabel(o)}</option>{/each}
             {#if typeof v === 'string' && !(p.options ?? []).includes(v)}<option value={v}>{v} (hors catalogue)</option>{/if}
           </select>
-          {#if p.key === 'ambiance'}<LookThumb id={String(v)} />{/if}
+          {#if p.key === 'ambiance'}<LookThumb id={String(v)} />
+            {#if myExecs[0] && String(evalTrack(app.tl?.tracks['cam.ambiance'], app.t) ?? 'neutre') !== String(v)}
+              <div class="row between"><span class="dim hint">Visible à {myExecs[0].t0.toFixed(1).replace('.', ',')} s, quand ce plan démarre.</span>
+                <IconButton icon="view-plan" label="Aller à ce plan" tip="Aller à ce plan : place la lecture là où son ambiance est pleinement visible" onclick={() => { app.playing = false; app.t = Math.min(app.tl?.duration ?? 0, (myExecs[0].t1 > myExecs[0].t0 ? myExecs[0].t1 - 0.01 : myExecs[0].t0 + 0.01)); }} /></div>
+            {/if}
+          {/if}
         {:else if p.kind === 'bool'}
           <label class="row"><input type="checkbox" checked={v === true} onchange={(e) => setParam(p.key, e.currentTarget.checked)} /> oui</label>
         {:else}

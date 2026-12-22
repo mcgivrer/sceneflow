@@ -239,3 +239,10 @@ test('éclairs : tracé déterministe (graine, indice, caméra), borné, tombe a
   for (let k = 1; k < 5; k++) { const s = strikeAt(5, k); assert.ok(lightning(5, s + 0.01).f > 0.5 && lightning(5, s - 0.01).f < lightning(5, s + 0.01).f); }
   const n = [...Array(40).keys()].filter((k) => boltStrike(1, k, [0, 0, 0], [0, 1]).shown).length; assert.ok(n > 15 && n < 38, 'environ 72 % visibles : ' + n);
 });
+
+test('débris, gouttes sur l\'objectif, nappes : bornés, liés au vent et à la pluie', async () => {
+  const { debrisAmount, lensAmount, sheetSlant } = await import('../src/lib/skysim');
+  assert.equal(debrisAmount(7, 0, 0), 0); assert.ok(debrisAmount(18, 0, 0) > 0.7); assert.ok(debrisAmount(18, 1, 0) < debrisAmount(18, 0, 0)); assert.equal(debrisAmount(18, 0, 1), 0);
+  assert.equal(lensAmount(0.05), 0); assert.equal(lensAmount(1), 1); assert.ok(lensAmount(0.4) > 0.3 && lensAmount(0.4) < 0.5);
+  assert.ok(Math.abs(sheetSlant(0, 0)) < 1e-9); assert.ok(sheetSlant(17, 0) < -0.7); assert.ok(Math.abs(sheetSlant(200, 0)) <= 0.9);
+});

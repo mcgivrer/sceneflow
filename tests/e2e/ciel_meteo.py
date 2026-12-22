@@ -25,7 +25,9 @@ with sync_playwright() as p:
     pg.evaluate("__app.select(null)")
     def setenv(d, t=7):
         js = "(()=>{const n=__app.graph.nodes.find(n=>n.type==='environment'); const keep={preset:n.params.preset}; n.params={...keep,time:'day',weather:'clear',season:'summer',hour:null,cloud:null,wind:'auto',intensity:null,...%s}; __app.scheduleCompile(0); __app.t=%s})()" % (json.dumps(d), t)
-        pg.evaluate(js); W(900)
+        old = pg.evaluate_handle('__app.tl'); pg.evaluate(js)
+        pg.wait_for_function('o => __app.tl !== o && __stage.tl && __stage.tl.ms !== undefined', arg=old, timeout=60000)   # nouvelle timeline compilée…
+        W(150); pg.evaluate('t => { __stage.setTime(t); __stage.frame(); }', t)                                           # …et rendue : aucune image périmée, même sous charge
     def cam(look, pos=(0, 1.7, 6)):
         pg.evaluate("(()=>{const c=__app.graph.nodes.find(n=>n.id==='cam1'); c.params.pos=%s; c.params.look=%r; c.params.ambiance='neutre'; __app.scheduleCompile(0)})()" % (json.dumps(list(pos)), look)); W(700)
     def snap(name):
@@ -73,6 +75,16 @@ with sync_playwright() as p:
         snap('qualite_' + q)
     print('  (mesure indicative : en rendu logiciel le coût est dominé par les ombres et le bloom, la qualité du ciel n\'y change rien de mesurable)', str(costs), flush=True)
     pg.evaluate("__app.opts.skyQuality='high'")
+    # météo portée d'inc-demo : sol miroir, neige sur les objets, écran, débris
+    def wx(d, t=9): setenv(d, t); W(900); return pg.evaluate("""(()=>{const o={};__stage.scene.traverse(m=>{if(m.isMesh&&m.material.userData&&m.material.userData.wx)o[m.material.userData.wx]=(o[m.material.userData.wx]||0)+1});const s=__stage,w=s.post.weather;
+      return {mat:o,miroir:s.wxFlat&&s.mirror.rt.width>2,rt:[s.mirror.rt.width,s.renderer.domElement.width],lens:w?w.lens:0,sheet:w?w.sheet:0,debris:s.debrisFx.mesh.visible,neige:s.snowFx.mesh.visible}})()""")
+    r = wx(dict(time='night', weather='rain'))
+    check('pluie : sols et objets portent la météo', r['mat'].get('flat', 0) >= 1 and r['mat'].get('object', 0) >= 5, str(r['mat']))
+    check('pluie : miroir du sol à échelle réduite, nappes et gouttes à l\'écran', r['miroir'] and r['rt'][0] < r['rt'][1] * 0.5 and r['lens'] > 0.3 and r['sheet'] > 0.5, str(r))
+    pg.evaluate("__app.t=9"); W(500); base = mean(); pg.evaluate("__app.opts.wetReflections=false"); W(1200); off = mean(); pg.evaluate("__app.opts.wetReflections=true")
+    check('option « Reflets du sol mouillé » : l\'image change', max(abs(x - y) for x, y in zip(base, off)) > 0.8, f'{base} vs {off}')
+    r = wx(dict(time='day', weather='cloudy', wind='gale')); check('vent fort sans pluie : débris, pas de gouttes', r['debris'] and r['lens'] == 0, str(r))
+    r = wx(dict(time='day', weather='clear')); check('temps sec : ni débris ni météo à l\'écran', not r['debris'] and r['sheet'] == 0, str(r))
     check('aucune erreur de page ni de console', not errs, str(errs[:3]))
     b.close()
 bad = [n for n, ok in res if not ok]

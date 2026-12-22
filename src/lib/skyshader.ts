@@ -116,9 +116,10 @@ const PRECIP_VERT = `attribute vec4 aRnd;
     vec4 mv = viewMatrix * vec4(uCenter + q + tb, 1.0);
     float d = -mv.z;
     vQ = vec2(0.0); vR = 1.0; vA = 0.0; vF = 1.0; vC = vec3(0.0);
-    if (d < .3 || edge <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+    if (d < (uMode < .5 ? 1.4 : .3) || edge <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
     float r1 = fract(aRnd.y * 5.31 + aRnd.x * 2.7), r2 = fract(aRnd.z * 9.13 + aRnd.w * 3.3);
     float w = uSize * mix(.6, 1.4, r1);
+    if (uMode > 1.5) w *= .3 + .7 * abs(sin(uTime * (5.0 + 6.0 * r2) + ph));                // débris : papiers et feuilles qui tournoient
     float bk = 1.0 + uBokeh * 2.2 * (1.0 - smoothstep(1.2, 7.0, d));                      // flou de proximité
     w *= bk;
     float wv = max(w, 1.3 * d / uProj);                                                   // jamais plus fin qu'un pixel…
@@ -136,7 +137,8 @@ const PRECIP_VERT = `attribute vec4 aRnd;
     if (uMode < .5) {
       vC = uColA * mix(.45, 1.25, r2);                                                     // la pluie prend la couleur des lumières
       if (r1 < .1) vC = uAmber * .32; else if (r1 < .17) vC = uCyan * .3; else if (r1 < .2) vC = vec3(1.0, .3, .85) * .22;
-    } else vC = uColA * mix(.72, 1.1, r2) + uAmber * .05 * r1;
+    } else if (uMode < 1.5) vC = uColA * mix(.72, 1.1, r2) + uAmber * .05 * r1;
+    else vC = mix(uColA, uColA.zyx, step(.6, r1)) * mix(.5, 1.2, r2);
     gl_Position = projectionMatrix * vec4(p, 1.0);
   }`;
 const PRECIP_FRAG = `uniform float uAmt; uniform float uFlash; uniform float uMode; uniform vec3 uFog;
@@ -154,7 +156,7 @@ const PRECIP_FRAG = `uniform float uAmt; uniform float uFlash; uniform float uMo
   }`;
 
 export interface Precip { mesh: THREE.Mesh; g: THREE.InstancedBufferGeometry; N: number; uni: Record<string, { value: any }>; box: THREE.Vector3; }
-export interface PrecipOpts { mode: 0 | 1; box: [number, number, number]; shutter: number; size: number; near: number; bokeh?: number; col: THREE.Color; seed: number; }
+export interface PrecipOpts { mode: 0 | 1 | 2; box: [number, number, number]; shutter: number; size: number; near: number; bokeh?: number; col: THREE.Color; seed: number; }
 /** Pluie (mode 0, additive : les gouttes captent la lumière) ou neige (mode 1, mate). Les tirages des gouttes viennent d'une graine fixe : aucun Math.random. */
 export function makePrecip(N: number, o: PrecipOpts, shared: { fog: THREE.Color; flash: { value: number }; cyan: THREE.Color; amber: THREE.Color }): Precip {
   const g = new THREE.InstancedBufferGeometry();

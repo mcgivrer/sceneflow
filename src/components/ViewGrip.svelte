@@ -5,6 +5,7 @@
   import { VIEW_LABELS } from '../lib/dock';
   import type { ViewId } from '../lib/dock';
   import ContextMenu from './ContextMenu.svelte';
+  import IconButton from './IconButton.svelte';
 
   /** Poignée (glisser pour ancrer ou détacher) et menu « Déplacer vers ▸ » d'une vue : équivalent clavier du glisser-déposer. */
   let { view, withMenu = true }: { view: ViewId; withMenu?: boolean } = $props();
@@ -26,12 +27,12 @@
 
 {#if !layout.narrow}
   <span class="vg">
-    <button bind:this={g} class="grip" data-grip={view} aria-haspopup="menu" aria-expanded={menu !== null}
-      aria-label="Déplacer la vue {VIEW_LABELS[view]} : glisser pour l'ancrer ou la détacher, Entrée pour le menu de déplacement"
-      title="Glisser pour déplacer « {VIEW_LABELS[view]} » (bord de fenêtre, bord de zone, flottant) ; clic ou Entrée : menu"
-      onpointerdown={(e) => beginDrag(e, view, () => open(g!))} onkeydown={(e) => hot(e, g!)}>⠿</button>
+    <IconButton bind:el={g} icon="grip" variant="ghost" compact noPress class="grip" data-grip={view} aria-haspopup="menu" aria-expanded={menu !== null}
+      label="Déplacer la vue {VIEW_LABELS[view]} : glisser pour l'ancrer ou la détacher, Entrée pour le menu de déplacement"
+      tip="Déplacer « {VIEW_LABELS[view]} » : glisser vers un bord de fenêtre, un bord de zone ou en flottant ; clic ou Entrée : menu"
+      onpointerdown={(e) => beginDrag(e, view, () => open(g!))} onkeydown={(e) => hot(e, g!)} />
     {#if withMenu}
-      <button bind:this={m} class="grip more" data-more={view} aria-haspopup="menu" aria-label="Menu de la vue {VIEW_LABELS[view]}" title="Menu de la vue" onclick={() => open(m!)}>⋯</button>
+      <IconButton bind:el={m} icon="more" variant="ghost" compact class="grip more" data-more={view} aria-haspopup="menu" label="Menu de la vue {VIEW_LABELS[view]}" tip="Menu de la vue {VIEW_LABELS[view]}" onclick={() => open(m!)} />
     {/if}
   </span>
   {#if menu}<ContextMenu items={viewMenu(layout.d, view)} x={menu.x} y={menu.y} label={menuTitle(view)} onpick={pick} onclose={() => (menu = null)} />{/if}
@@ -39,10 +40,10 @@
 
 <style>
   .vg { display: inline-flex; align-items: center; gap: 0; }
-  .grip { position: relative; min-height: 22px; min-width: 22px; padding: 0 4px; border-color: transparent; background: transparent; color: var(--accent); font-size: 14px; line-height: 1; cursor: grab; touch-action: none; }
-  .more { cursor: pointer; touch-action: manipulation; }
-  /* zone de saisie de 44 px de haut pour une poignée de 22 px (souris) ; au doigt, la poignée elle-même mesure 44 × 44 px */
-  .grip::before { content: ''; position: absolute; inset: -12px 0; }
-  @media (pointer: coarse) { .grip { min-width: 44px; min-height: 44px; font-size: 18px; } .grip::before { inset: 0; } }
-  .grip:hover, .grip:focus-visible { border-color: var(--accent); background: rgba(94, 230, 208, .12); }
+  .vg :global(.icb.grip) { color: var(--accent); cursor: grab; touch-action: none; min-width: 22px; width: 22px; }
+  .vg :global(.icb.grip.more) { cursor: pointer; touch-action: manipulation; }
+  /* zone de saisie de 44 px de haut pour une poignée de 24 px (souris) ; au doigt, la poignée elle-même mesure 44 × 44 px */
+  .vg :global(.icb.grip)::before { content: ''; position: absolute; inset: -11px 0; }
+  .vg :global(.icb.grip:hover), .vg :global(.icb.grip:focus-visible) { background: rgba(94, 230, 208, .12); }
+  @media (pointer: coarse) { .vg :global(.icb.grip) { width: 44px; height: 44px; min-width: 44px; min-height: 44px; } .vg :global(.icb.grip)::before { inset: 0; } }
 </style>

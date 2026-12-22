@@ -1,6 +1,7 @@
 // Menu contextuel de l'éditeur de nœuds : logique pure (sans DOM) — presse-papiers de nœuds, copie, collage, actions disponibles.
 import type { Graph, LinkDef, NodeDef, NodeKind } from './types';
-import { KINDS, PALETTE } from './catalog';
+import { KINDS, PALETTE, nodeIcon } from './catalog';
+import type { IconId } from './icons';
 import { uniqueId } from './nano';
 
 /** Start et End : un seul de chaque, jamais créés, copiés, coupés, dupliqués ni supprimés par le menu. */
@@ -52,23 +53,24 @@ export function pasteNodes(g: Graph, clip: NodeClip, o: { at?: { x: number; y: n
 
 // ─── Actions disponibles selon le contexte ──────────────────────
 export type MenuCtx = { kind: 'pane' } | { kind: 'node'; ids: string[] } | { kind: 'edge'; id: string };
-export interface MenuItem { id: string; label: string; shortcut?: string; enabled: boolean; reason?: string; children?: MenuItem[]; sep?: boolean; }
+/** Entrée de menu : le texte reste affiché, l'icône (jeu d'icônes) vient devant. */
+export interface MenuItem { id: string; label: string; icon?: IconId; shortcut?: string; enabled: boolean; reason?: string; children?: MenuItem[]; sep?: boolean; }
 
 const R_FIXED = 'Start et End : un seul de chaque, ni copiable, ni supprimable.';
 const R_CLIP = 'Presse-papiers vide : copie ou coupe d\'abord des nœuds.';
 
 /** Entrées du menu pour un contexte. `hasClip` : le presse-papiers interne contient des nœuds. */
 export function menuItems(g: Graph, ctx: MenuCtx, hasClip: boolean): MenuItem[] {
-  if (ctx.kind === 'edge') return [{ id: 'deleteLink', label: 'Supprimer le lien', shortcut: 'Suppr', enabled: true }];
-  const paste: MenuItem = { id: 'paste', label: ctx.kind === 'pane' ? 'Coller ici' : 'Coller', shortcut: 'Ctrl+V', enabled: hasClip, reason: hasClip ? undefined : R_CLIP };
+  if (ctx.kind === 'edge') return [{ id: 'deleteLink', label: 'Supprimer le lien', icon: 'delete', shortcut: 'Suppr', enabled: true }];
+  const paste: MenuItem = { id: 'paste', label: ctx.kind === 'pane' ? 'Coller ici' : 'Coller', icon: 'paste', shortcut: 'Ctrl+V', enabled: hasClip, reason: hasClip ? undefined : R_CLIP };
   if (ctx.kind === 'pane') {
     const has = (k: NodeKind) => g.nodes.some((n) => n.type === k);
-    const fam = PALETTE.map((p): MenuItem => ({ id: 'fam:' + p.cat, label: p.title, enabled: true, children: p.kinds.map((k) => ({ id: 'create:' + k, label: KINDS[k].label, enabled: true })) }));
-    const fixed: MenuItem = { id: 'fam:fixes', label: 'Fixes', enabled: true, children: (['start', 'end'] as const).map((k) => ({ id: 'create:' + k, label: KINDS[k].label, enabled: !has(k), reason: has(k) ? `Un seul ${KINDS[k].label} par scénario (déjà présent).` : undefined })) };
-    return [{ id: 'create', label: 'Créer', enabled: true, children: [...fam, fixed] }, paste, { id: 'sep1', label: '', enabled: false, sep: true }, { id: 'selectAll', label: 'Tout sélectionner', shortcut: 'Ctrl+A', enabled: g.nodes.length > 0 }];
+    const fam = PALETTE.map((p): MenuItem => ({ id: 'fam:' + p.cat, label: p.title, enabled: true, children: p.kinds.map((k) => ({ id: 'create:' + k, label: KINDS[k].label, icon: nodeIcon(k), enabled: true })) }));
+    const fixed: MenuItem = { id: 'fam:fixes', label: 'Fixes', enabled: true, children: (['start', 'end'] as const).map((k) => ({ id: 'create:' + k, label: KINDS[k].label, icon: nodeIcon(k), enabled: !has(k), reason: has(k) ? `Un seul ${KINDS[k].label} par scénario (déjà présent).` : undefined })) };
+    return [{ id: 'create', label: 'Créer', icon: 'create', enabled: true, children: [...fam, fixed] }, paste, { id: 'sep1', label: '', enabled: false, sep: true }, { id: 'selectAll', label: 'Tout sélectionner', icon: 'select-all', shortcut: 'Ctrl+A', enabled: g.nodes.length > 0 }];
   }
   const nodes = ctx.ids.map((i) => g.nodes.find((n) => n.id === i)).filter((n): n is NodeDef => !!n);
   const ok = nodes.some((n) => !isFixed(n)), why = ok ? undefined : R_FIXED;
-  const it = (id: string, label: string, shortcut?: string): MenuItem => ({ id, label, shortcut, enabled: ok, reason: why });
-  return [it('copy', 'Copier', 'Ctrl+C'), it('cut', 'Couper', 'Ctrl+X'), paste, it('duplicate', 'Dupliquer', 'Ctrl+D'), { id: 'sep1', label: '', enabled: false, sep: true }, it('delete', 'Supprimer', 'Suppr')];
+  const it = (id: string, label: string, icon: IconId, shortcut?: string): MenuItem => ({ id, label, icon, shortcut, enabled: ok, reason: why });
+  return [it('copy', 'Copier', 'copy', 'Ctrl+C'), it('cut', 'Couper', 'cut', 'Ctrl+X'), paste, it('duplicate', 'Dupliquer', 'duplicate', 'Ctrl+D'), { id: 'sep1', label: '', enabled: false, sep: true }, it('delete', 'Supprimer', 'delete', 'Suppr')];
 }

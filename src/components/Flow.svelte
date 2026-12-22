@@ -11,6 +11,9 @@
   import { autoLayout } from '../lib/dsl';
   import type { NodeKind } from '../lib/types';
   import SfNode from './SfNode.svelte';
+  import IconButton from './IconButton.svelte';
+  /** Libellés français des commandes intégrées de Svelte Flow (zoom, ajustement, mini-carte). */
+  const ARIA_FR = { 'controls.ariaLabel': 'Commandes du graphe', 'controls.zoomIn.ariaLabel': 'Zoom avant', 'controls.zoomOut.ariaLabel': 'Zoom arrière', 'controls.fitView.ariaLabel': 'Ajuster à la vue', 'minimap.ariaLabel': 'Mini-carte du graphe' };
   import SfEdge from './SfEdge.svelte';
 
   const nodeTypes = { sf: SfNode };
@@ -152,7 +155,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="wrap" bind:this={wrap} ondragover={(e) => e.preventDefault()} ondrop={drop} oncontextmenu={onCtx} onpointerdowncapture={pdown} onpointermovecapture={pmove} onclickcapture={swallow}>
   <SvelteFlow bind:nodes bind:edges {nodeTypes} {edgeTypes} fitView colorMode="dark" minZoom={0.2} maxZoom={1.6}
-    deleteKey={['Delete', 'Backspace']} proOptions={{ hideAttribution: true }}
+    deleteKey={['Delete', 'Backspace']} ariaLabelConfig={ARIA_FR} proOptions={{ hideAttribution: true }}
     onnodeclick={({ node, event }) => { if (event.ctrlKey || event.metaKey || event.shiftKey) setTimeout(syncFromFlow, 0); else app.select(node.id); }}
     onedgeclick={({ edge }) => app.select(null, edge.id)}
     onpaneclick={() => { closeMenu(); app.select(null); }}
@@ -166,8 +169,8 @@
     <MiniMap pannable zoomable nodeColor={(n) => { const t = app.node(n.id)?.type; return t ? KINDS[t].color : '#555'; }} maskColor="rgba(5,8,12,.7)" />
   </SvelteFlow>
   <div class="tools">
-    <button onclick={() => (app.fit++)} title="Recadrer le graphe">Recadrer</button>
-    <button onclick={relayout} title="Réorganiser automatiquement">Réorganiser</button>
+    <IconButton icon="fit" onclick={() => (app.fit++)} />
+    <IconButton icon="arrange" onclick={relayout} />
   </div>
   {#if menu}<ContextMenu items={menu.items} x={menu.x} y={menu.y} onpick={run} onclose={closeMenu} label={menu.ctx.kind === 'pane' ? 'Menu du graphe' : menu.ctx.kind === 'node' ? 'Menu du nœud' : 'Menu du lien'} />{/if}
 </div>

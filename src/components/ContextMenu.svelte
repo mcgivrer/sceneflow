@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import type { MenuItem } from '../lib/nodemenu';
+  import Icon from './Icon.svelte';
 
   let { items, x, y, onpick, onclose, label = 'Menu contextuel' }: { items: MenuItem[]; x: number; y: number; onpick: (id: string) => void; onclose: () => void; label?: string } = $props();
   let root: HTMLDivElement;
@@ -80,7 +81,7 @@
       <button role="menuitem" class="mi" data-act={it.id} tabindex="-1" aria-disabled={!it.enabled && !it.children} aria-haspopup={it.children ? 'menu' : undefined} aria-expanded={it.children ? sub === it.id : undefined}
         class:off={!it.enabled && !it.children} title={it.reason ?? ''} onclick={() => activate(it)}
         onpointerenter={(e) => { if (e.pointerType === 'mouse') sub = it.children ? it.id : null; }}>
-        <span class="lb">{it.label}</span>
+        <span class="lead">{#if it.icon}<Icon name={it.icon} size={16} />{:else if items.some((x) => x.icon)}<span class="ph"></span>{/if}<span class="lb">{it.label}</span></span>
         {#if it.children}<span class="ar" aria-hidden="true">▸</span>{:else if it.shortcut}<span class="sc">{it.shortcut}</span>{/if}
       </button>
       {#if it.children && sub === it.id}
@@ -89,10 +90,10 @@
             {#if c.children}
               <div class="grp" role="presentation">{c.label}</div>
               {#each c.children as k (k.id)}
-                <button role="menuitem" class="mi" data-act={k.id} tabindex="-1" aria-disabled={!k.enabled} class:off={!k.enabled} title={k.reason ?? ''} onclick={() => activate(k)}><span class="lb">{k.label}</span></button>
+                <button role="menuitem" class="mi" data-act={k.id} tabindex="-1" aria-disabled={!k.enabled} class:off={!k.enabled} title={k.reason ?? ''} onclick={() => activate(k)}><span class="lead">{#if k.icon}<Icon name={k.icon} size={16} />{:else if c.children.some((x) => x.icon)}<span class="ph"></span>{/if}<span class="lb">{k.label}</span></span></button>
               {/each}
             {:else}
-              <button role="menuitem" class="mi" data-act={c.id} tabindex="-1" aria-disabled={!c.enabled} class:off={!c.enabled} title={c.reason ?? ''} onclick={() => activate(c)}><span class="lb">{c.label}</span></button>
+              <button role="menuitem" class="mi" data-act={c.id} tabindex="-1" aria-disabled={!c.enabled} class:off={!c.enabled} title={c.reason ?? ''} onclick={() => activate(c)}><span class="lead">{#if c.icon}<Icon name={c.icon} size={16} />{:else if it.children.some((x) => x.icon)}<span class="ph"></span>{/if}<span class="lb">{c.label}</span></span></button>
             {/if}
           {/each}
         </div>
@@ -106,6 +107,7 @@
   .mi { display: flex; align-items: center; justify-content: space-between; gap: 18px; text-align: left; background: transparent; border: 1px solid transparent; min-height: 32px; width: 100%; padding: 4px 10px; }
   .mi:hover:not(.off), .mi:focus-visible { background: rgba(94, 230, 208, .12); border-color: var(--accent); color: #fff; outline: none; }
   .mi.off { opacity: .42; cursor: not-allowed; }
+  .lead { display: inline-flex; align-items: center; gap: 10px; min-width: 0; } .ph { width: 16px; flex: none; } .lead :global(.ico) { color: var(--accent); }
   .sc { color: var(--muted); font-size: 11px; }
   .ar { color: var(--accent); }
   .sep { height: 1px; background: var(--line2); margin: 4px 2px; }

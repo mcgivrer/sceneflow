@@ -5,12 +5,36 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { KeyValue, Timeline } from './types';
-import { evalTrack, isNum, isVec, mulberry32, TIME_PRESETS, WEATHER_PRESETS } from './tracks';
+import { evalTrack, hashStr, isNum, mulberry32, isVec, lightning, strikeAt, TIME_PRESETS, WEATHER_PRESETS } from './tracks';
+import { ATMO_K, BOLT_V, GroundSim, PathSim, WIND_GUST, boltStrike, dirOf, fogColor, moonPhase, skyColors, skyElevation, windSpeed, windTheta } from './skysim';
+import { makeBolt, makePrecip, makeSkyMaterial, makeSkyUniforms, updatePrecip } from './skyshader';
+import type { Precip, SkyUniforms } from './skyshader';
 import { materialDef } from './materials';
+import { makeMaterial } from './matfactory';
+import { cameraLook } from './camera';
+import { buildExtraDecor } from './decor';
+import type { DecorKit } from './decor';
+import { Gizmo } from './gizmo';
+import { LookPass } from './lookpass';
+import { blendLooks } from './looks';
+import type { GizmoMode, GizmoSpace, Snap } from './gizmo';
+import { entityStates, transformStates } from './edit';
+import type { EntState, Gesture } from './edit';
+
+export type ViewMode = 'plan' | 'edit';
+/** État de la caméra d'édition (orbite). Conservé hors du scénario. */
+export interface EditCamState { target: [number, number, number]; dist: number; yaw: number; pitch: number; fov: number; }
+export interface Preview { pos?: number[]; rot?: number[]; aim?: number[]; }
+export interface RectPx { x0: number; y0: number; x1: number; y1: number; }
 
 export type DisplayMode = 'wire' | 'face' | 'shadow' | 'material' | 'render';
-export interface StageOptions { shadows: boolean; softShadows: boolean; envLighting: boolean; bloom: boolean; }
-export const DEFAULT_OPTIONS: StageOptions = { shadows: true, softShadows: true, envLighting: true, bloom: true };
+/** pointShadows : nombre max de lampes ponctuelles qui projettent des ombres (cube shadow map = 6 rendus de scène par lampe et par image).
+ *  shadowRes : résolution (px) d'une face de cube. Coût approximatif : pointShadows × 6 passes de scène à shadowRes². */
+/** skyQuality : coût du ciel et de la météo. high = 100 % des gouttes et flocons, nuages à 4 octaves ; medium = 50 % ; low = 25 % et nuages à 2 octaves. */
+export type SkyQuality = 'low' | 'medium' | 'high';
+export interface StageOptions { shadows: boolean; softShadows: boolean; envLighting: boolean; bloom: boolean; pointShadows: number; shadowRes: number; skyQuality: SkyQuality; }
+export const DEFAULT_OPTIONS: StageOptions = { shadows: true, softShadows: true, envLighting: true, bloom: true, pointShadows: 2, shadowRes: 512, skyQuality: 'high' };
+const PRECIP_SCALE: Record<SkyQuality, number> = { low: 0.25, medium: 0.5, high: 1 };
 export const MODES: { id: DisplayMode; label: string; hint: string }[] = [
   { id: 'wire', label: 'Trait', hint: 'Fil de fer' },
   { id: 'face', label: 'Face', hint: 'Faces unies et arêtes' },
@@ -22,56 +46,75 @@ export const MODES: { id: DisplayMode; label: string; hint: string }[] = [
 const LIGHT_SCALE = 3.2, SPOT_SCALE = 8;
 type MatVariants = { render: THREE.Material; wire?: THREE.Material; face?: THREE.Material; clay?: THREE.Material };
 
-const SKY_VERT = `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
-const SKY_FRAG = `varying vec3 vDir; uniform vec3 uTop; uniform vec3 uBottom; uniform vec3 uSunDir; uniform vec3 uSunCol;
-void main(){
-  float y = vDir.y;
-  float h = pow(clamp(y, 0.0, 1.0), 0.55);
-  vec3 col = mix(uBottom, uTop, h);
-  col = mix(col, uBottom * 0.55, clamp(-y * 3.0, 0.0, 1.0));
-  float s = max(dot(normalize(vDir), uSunDir), 0.0);
-  col += uSunCol * (pow(s, 600.0) * 6.0 + pow(s, 10.0) * 0.18);
-  gl_FragColor = vec4(col, 1.0);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}`;
-
-const RAIN_VERT = `uniform float uTime; uniform float uHeight; uniform float uSpeed; uniform float uLen; attribute float aEnd; varying float vA;
-void main(){ vec3 p = position; p.y = mod(p.y - uTime * uSpeed, uHeight) + aEnd * uLen; p.x += aEnd * uLen * 0.08; vA = 1.0 - aEnd * 0.85;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`;
-const RAIN_FRAG = `uniform float uRain; varying float vA; void main(){ gl_FragColor = vec4(vec3(0.62, 0.74, 0.95), uRain * 0.42 * vA); }`;
-
 const col = (a: KeyValue | undefined, d: number[]) => (isVec(a) ? a : d);
 const num = (a: KeyValue | undefined, d: number) => (isNum(a) ? a : d);
 const srgb = (c: THREE.Color, v: number[]) => c.setRGB(v[0], v[1], v[2], THREE.SRGBColorSpace);
 
 interface Ent {
   id: string; kind: string; group: THREE.Group; light?: THREE.Light; bulb?: THREE.Mesh; target?: THREE.Object3D;
-  tintMeshes: THREE.Mesh[]; fixedTint: boolean; createdAt: number;
+  tintMeshes: THREE.Mesh[]; fixedTint: boolean; createdAt: number; live: boolean;
 }
 
 export class Stage {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(38, 1, 0.1, 1200);
+  readonly editCam = new THREE.PerspectiveCamera(45, 1, 0.1, 1200);
+  viewMode: ViewMode = 'plan';
+  private orbit: EditCamState = { target: [0, 1, 0], dist: 14, yaw: 0.6, pitch: 0.4, fov: 45 };
+  private editReady = false;
+  private renderPass!: RenderPass;
+  private look = new LookPass();
+  /** Aperçu de l'ambiance dans la vue d'édition (toujours active dans la vue du plan). */
+  lookInEdit = true;
+  private overlay = new THREE.Scene();
+  private gizmo = new Gizmo();
+  private selGroup = new THREE.Group();
+  private selIds: string[] = [];
+  private gMode: GizmoMode = 'select'; private gSpace: GizmoSpace = 'world';
+  private preview = new Map<string, Preview>();
+  private gBase: EntState[] | null = null; private gLast: Gesture | null = null;
+  private press: { x: number; y: number; shift: boolean; rect: boolean } | null = null;
+  private camDrag: { x: number; y: number; pan: boolean } | null = null;
+  private ray = new THREE.Raycaster();
+  onPick?: (id: string | null, shift: boolean) => void;
+  onRect?: (r: RectPx | null, ids: string[] | null, shift: boolean) => void;
+  /** Renvoie false si le geste n'a rien écrit (l'aperçu est alors annulé). */
+  onGesture?: (g: Gesture) => boolean;
+  onEditCam?: (s: EditCamState) => void;
+  onNeedEdit?: () => void;
   private composer!: EffectComposer;
   private bloomPass!: UnrealBloomPass;
   private raf = 0;
   private ro: ResizeObserver;
   private disposed = false;
   private w = 1; private h = 1;
+  /** Caméra effectivement rendue. */
+  get cam(): THREE.PerspectiveCamera { return this.viewMode === 'edit' ? this.editCam : this.camera; }
 
   private sky: THREE.Mesh;
   private skyMat: THREE.ShaderMaterial;
-  private stars: THREE.Points;
+  private skyU: SkyUniforms = makeSkyUniforms();
   private sun = new THREE.DirectionalLight(0xffffff, 1);
   private hemi = new THREE.HemisphereLight(0xffffff, 0x222222, 0.5);
   private grid = new THREE.GridHelper(60, 60, 0x2fe6c8, 0x1c3a40);
   private decor = new THREE.Group();
   private decorKey = '';
+  private leafMat = new THREE.MeshStandardMaterial({ color: 0x3f7a2c, roughness: 0.85 });
+  private canopies: THREE.Mesh[] = [];
+  private terrain: { mesh: THREE.Mesh; base: Float32Array } | null = null;
+  private leafSig = ''; private groundSig = '';
   private groundMats: THREE.MeshStandardMaterial[] = [];
-  private rain: THREE.LineSegments;
-  private rainMat: THREE.ShaderMaterial;
+  private rainFx: Precip;
+  private snowFx: Precip;
+  private bolt: ReturnType<typeof makeBolt>;
+  private boltK = -2; private boltShown = false;
+  private fogCol = new THREE.Color();
+  private flashU = { value: 0 };
+  private ground: GroundSim | null = null;
+  private wind: PathSim | null = null;
+  private windPhase = 0; private windTheta0 = 0;
+  private skyLow = false;
   private ents = new Map<string, Ent>();
   private root = new THREE.Group();
   private pmrem: THREE.PMREMGenerator;
@@ -97,24 +140,13 @@ export class Stage {
     host.appendChild(this.renderer.domElement);
     this.renderer.domElement.style.cssText = 'display:block;width:100%;height:100%';
 
-    this.skyMat = this.makeSkyMat();
-    this.skyMat2 = this.makeSkyMat();
+    this.skyMat = makeSkyMaterial(this.skyU);
+    this.skyMat2 = makeSkyMaterial(this.skyU);
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 16), this.skyMat);
     this.sky.frustumCulled = false; this.sky.renderOrder = -10;
     this.scene.add(this.sky);
     this.skyScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), this.skyMat2));
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
-
-    const sg = new THREE.BufferGeometry();
-    const rr = mulberry32(99), sp: number[] = [];
-    for (let i = 0; i < 900; i++) {
-      const u = rr() * 2 - 1, a = rr() * Math.PI * 2, r = Math.sqrt(1 - u * u);
-      sp.push(Math.abs(r * Math.cos(a)) * 400 * (rr() < 0.5 ? 1 : -1), Math.abs(u) * 400 + 10, r * Math.sin(a) * 400);
-    }
-    sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
-    this.stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xcfd8ff, size: 1.6, sizeAttenuation: false, transparent: true, depthWrite: false, fog: false }));
-    this.stars.frustumCulled = false;
-    this.scene.add(this.stars);
 
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -124,28 +156,20 @@ export class Stage {
     this.scene.add(this.sun, this.sun.target, this.hemi, this.decor, this.root, this.grid);
     this.grid.visible = false;
 
-    // pluie : segments animés dans le vertex shader
-    const rg = new THREE.BufferGeometry();
-    const rp: number[] = [], re: number[] = [];
-    const r2 = mulberry32(5);
-    for (let i = 0; i < 6000; i++) {
-      const x = (r2() - 0.5) * 50, y = r2() * 22, z = (r2() - 0.5) * 50;
-      rp.push(x, y, z, x, y, z); re.push(0, 1);
-    }
-    rg.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3));
-    rg.setAttribute('aEnd', new THREE.Float32BufferAttribute(re, 1));
-    this.rainMat = new THREE.ShaderMaterial({
-      vertexShader: RAIN_VERT, fragmentShader: RAIN_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      uniforms: { uTime: { value: 0 }, uHeight: { value: 22 }, uSpeed: { value: 16 }, uLen: { value: 0.7 }, uRain: { value: 0 } }
-    });
-    this.rain = new THREE.LineSegments(rg, this.rainMat);
-    this.rain.frustumCulled = false;
-    this.scene.add(this.rain);
+    // précipitations (gouttes et flocons instanciés, repris de STT) et éclairs : un seul jeu de particules par type, graine fixe
+    const lin = (hex: string, k: number) => new THREE.Color(hex).multiplyScalar(k);
+    const sh = { fog: this.fogCol, flash: this.flashU, cyan: new THREE.Color().setRGB(0.05, 0.6, 0.9), amber: new THREE.Color().setRGB(1, 0.5, 0.14) };
+    this.rainFx = makePrecip(16000, { mode: 0, box: [110, 80, 110], shutter: 1 / 38, size: 0.03, near: 4, col: lin('#a9bedf', 1.1), seed: 5 }, sh);
+    this.snowFx = makePrecip(22000, { mode: 1, box: [84, 60, 84], shutter: 1 / 260, size: 0.11, near: 1.2, bokeh: 1, col: lin('#d4dcec', 0.45), seed: 11 }, sh);
+    this.scene.add(this.rainFx.mesh, this.snowFx.mesh);
+    this.bolt = makeBolt(BOLT_V);
+    this.scene.add(this.bolt.mesh);
 
     this.buildComposer();
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
     this.resize();
+    this.bindInput();
     const loop = () => {
       if (this.disposed) return;
       this.raf = requestAnimationFrame(loop);
@@ -154,35 +178,45 @@ export class Stage {
     loop();
   }
 
-  private makeSkyMat() {
-    return new THREE.ShaderMaterial({
-      vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { uTop: { value: new THREE.Color() }, uBottom: { value: new THREE.Color() }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color() } }
-    });
+  /** Simulations rejouables de la météo (sol mouillé, neige, chemin du vent) pour la timeline courante. */
+  private setupWeather(tl: Timeline) {
+    const at = (k: string, t: number, d: number) => { const v = evalTrack(tl.tracks['env.' + k], t); return typeof v === 'number' ? v : d; };
+    this.windTheta0 = (hashStr(`${tl.seed}|wind`) % 628) / 100; this.windPhase = (hashStr(`${tl.seed}|gust`) % 628) / 100;
+    this.ground = new GroundSim((t) => at('rain', t, 0), (t) => at('snow', t, 0), at('wet', 0, 0), at('snowBase', 0, 0));
+    const th0 = this.windTheta0, ph = this.windPhase;
+    this.wind = new PathSim((t) => { const b = at('wind', t, 1.5), s = windSpeed(b, 0.2 + 0.3 * Math.min(1, Math.max(0, (b - 1.5) / 16.5)), t, ph), a = windTheta(th0, t); return [Math.cos(a) * s, Math.sin(a) * s]; });
   }
 
   private buildComposer() {
     const rt = new THREE.WebGLRenderTarget(this.w, this.h, { type: THREE.HalfFloatType, samples: 4 });
     this.composer = new EffectComposer(this.renderer, rt);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.renderPass = new RenderPass(this.scene, this.camera);
+    this.composer.addPass(this.renderPass);
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(this.w, this.h), 0.32, 0.5, 1.0);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
+    this.composer.addPass(this.look.pass);
   }
 
   resize() {
     const w = Math.max(2, this.host.clientWidth), h = Math.max(2, this.host.clientHeight);
     this.w = w; this.h = h;
+    // pixel ratio relu à chaque redimensionnement (changement d'écran, zoom du navigateur)
+    const pr = Math.min(window.devicePixelRatio || 1, 1.5);
+    if (this.renderer.getPixelRatio() !== pr) { this.renderer.setPixelRatio(pr); this.composer?.setPixelRatio(pr); }
     this.renderer.setSize(w, h, false);
     this.composer?.setSize(w, h);
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
+    this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    this.editCam.aspect = w / h; this.editCam.updateProjectionMatrix();
+    this.look.setSize(w, h, this.renderer.getPixelRatio());
   }
 
   setMode(m: DisplayMode) { this.mode = m; this.applyMode(); }
   setOptions(o: Partial<StageOptions>) {
     const prevSoft = this.opts.softShadows;
     this.opts = { ...this.opts, ...o };
+    const low = this.opts.skyQuality === 'low';
+    if (low !== this.skyLow) { this.skyLow = low; for (const m of [this.skyMat, this.skyMat2]) { if (low) m.defines.CLOUD_LOW = ''; else delete m.defines.CLOUD_LOW; m.needsUpdate = true; } }
     if (prevSoft !== this.opts.softShadows) {
       this.renderer.shadowMap.type = this.opts.softShadows ? THREE.PCFShadowMap : THREE.BasicShadowMap;
       this.scene.traverse((ob) => { const m = (ob as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; });
@@ -212,12 +246,11 @@ export class Stage {
   private applyMode() {
     const m = this.mode;
     this.sky.visible = m === 'material' || m === 'render';
-    this.stars.visible = m === 'render';
-    this.rain.visible = m === 'render';
     this.grid.visible = m === 'wire' || m === 'face';
     this.scene.background = m === 'wire' ? new THREE.Color(0x05090d) : m === 'face' ? new THREE.Color(0x0f141b) : m === 'shadow' ? new THREE.Color(0x1b1f26) : null;
     this.renderer.shadowMap.enabled = this.shadowsOn;
     this.sun.castShadow = this.shadowsOn;
+    this.refreshPointShadows();
     this.scene.traverse((ob) => {
       const me = ob as THREE.Mesh;
       if (me.isMesh && me.userData.mats) {
@@ -234,17 +267,21 @@ export class Stage {
   // ─── Timeline ────────────────────────────────────────────────
   setTimeline(tl: Timeline) {
     this.tl = tl;
+    this.setupWeather(tl);
+    this.preview.clear();
     for (const e of this.ents.values()) { this.root.remove(e.group); this.disposeGroup(e.group); if (e.light) this.root.remove(e.light); if (e.target) this.root.remove(e.target); }
     this.ents.clear();
     for (const def of Object.values(tl.entities)) {
       if (def.kind === 'object') {
         const { group, tintMeshes, fixedTint } = this.buildShape(String(def.fixed.shape), String(def.fixed.material));
+        group.userData.entId = def.id;
         this.root.add(group);
-        this.ents.set(def.id, { id: def.id, kind: 'object', group, tintMeshes, fixedTint, createdAt: def.createdAt });
+        this.ents.set(def.id, { id: def.id, kind: 'object', group, tintMeshes, fixedTint, createdAt: def.createdAt, live: false });
       } else if (def.kind === 'light') {
         const group = new THREE.Group();
         const kind = String(def.fixed.kind);
         const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }));
+        bulb.castShadow = false; bulb.receiveShadow = false;
         group.add(bulb);
         let light: THREE.Light; let target: THREE.Object3D | undefined;
         if (kind === 'spot') { const s = new THREE.SpotLight(0xffffff, 1, 0, 0.6, 0.5, 2); s.castShadow = false; target = s.target; light = s; }
@@ -252,10 +289,36 @@ export class Stage {
         else light = new THREE.PointLight(0xffffff, 1, 0, 2);
         this.root.add(group, light);
         if (target) this.root.add(target);
-        this.ents.set(def.id, { id: def.id, kind: 'light', group, light, bulb, target, tintMeshes: [], fixedTint: false, createdAt: def.createdAt });
+        this.ents.set(def.id, { id: def.id, kind: 'light', group, light, bulb, target, tintMeshes: [], fixedTint: false, createdAt: def.createdAt, live: false });
       }
     }
+    this.rankShadowLights();
     this.applyMode();
+    this.selIds = this.selIds.filter((id) => this.ents.has(id));
+  }
+
+  private shadowRank: string[] = [];
+  /** Les N lampes ponctuelles les plus fortes de la timeline (choix figé : pas de recompilation de shaders en lecture). */
+  private rankShadowLights() {
+    const peaks: [string, number][] = [];
+    for (const e of this.ents.values()) {
+      if (!(e.light instanceof THREE.PointLight)) continue;
+      let m = 0;
+      for (const k of this.tl?.tracks[`${e.id}.intensity`] ?? []) if (isNum(k.v)) m = Math.max(m, k.v);
+      peaks.push([e.id, m]);
+    }
+    this.shadowRank = peaks.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map((x) => x[0]);
+  }
+  private refreshPointShadows() {
+    const budget = this.shadowsOn ? this.opts.pointShadows : 0;
+    for (const e of this.ents.values()) {
+      if (!(e.light instanceof THREE.PointLight)) continue;
+      const on = this.shadowRank.indexOf(e.id) >= 0 && this.shadowRank.indexOf(e.id) < budget;
+      const sh = e.light.shadow;
+      if (sh.mapSize.x !== this.opts.shadowRes) { sh.mapSize.set(this.opts.shadowRes, this.opts.shadowRes); sh.map?.dispose(); sh.map = null; }
+      sh.bias = -0.002; sh.normalBias = 0.04; sh.camera.near = 0.2; sh.camera.far = 40;
+      e.light.castShadow = on;
+    }
   }
 
   private disposeGroup(g: THREE.Object3D) {
@@ -270,14 +333,7 @@ export class Stage {
 
   // ─── Fabrication des formes ──────────────────────────────────
   private bankMat(id: string, hex: string | number[], emissiveOverride?: number): THREE.MeshPhysicalMaterial {
-    const d = materialDef(id);
-    const m = new THREE.MeshPhysicalMaterial({ roughness: d.roughness, metalness: d.metalness, clearcoat: d.clearcoat ?? 0, clearcoatRoughness: 0.1 });
-    if (typeof hex === 'string') m.color.set(hex); else srgb(m.color, hex);
-    if (d.tint) m.color.set(d.tint);
-    const em = emissiveOverride ?? d.emissive;
-    if (em) { m.userData.emitK = em; m.emissive.copy(m.color); m.emissiveIntensity = em; }
-    if (d.opacity !== undefined) { m.transparent = true; m.opacity = d.opacity; }
-    return m;
+    return makeMaterial(id, hex, emissiveOverride);
   }
 
   private mesh(geo: THREE.BufferGeometry, mat: THREE.Material, opt: { cast?: boolean; recv?: boolean; edges?: boolean } = {}): THREE.Mesh {
@@ -359,17 +415,19 @@ export class Stage {
       default: body(new THREE.BoxGeometry(1, 1, 1), 0.5);
     }
     g.visible = false;
-    return { group: g, tintMeshes: tint, fixedTint: !!def.tint };
+    return { group: g, tintMeshes: tint, fixedTint: !!def.fixed };
   }
 
   // ─── Décors ──────────────────────────────────────────────────
   private buildDecor(preset: string) {
     this.decor.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); });
     this.decor.clear();
-    this.groundMats = [];
+    this.groundMats = []; this.canopies = []; this.terrain = null;
+    this.leafMat.color.set(0x3f7a2c);
     const rr = mulberry32(31);
-    const ground = (color: number, size = 160) => {
+    const ground = (color: number, size = 160, seasonal = 0) => {
       const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.9, metalness: 0.0 });
+      mat.userData.base = mat.color.clone(); mat.userData.seasonal = seasonal;
       this.groundMats.push(mat);
       const m = this.mesh(new THREE.PlaneGeometry(size, size), mat, { cast: false, edges: false });
       m.rotation.x = -Math.PI / 2; this.decor.add(m); return m;
@@ -411,6 +469,7 @@ export class Stage {
       box(40, 0.4, 14, 0, 0.2, -14, 0x8a8e96); box(34, 0.4, 10, 0, 0.6, -14, 0x9a9ea6);
     } else if (preset === 'desert') {
       const mat = new THREE.MeshStandardMaterial({ color: 0xc9a46a, roughness: 1 });
+      mat.userData.base = mat.color.clone(); mat.userData.seasonal = 0;
       this.groundMats.push(mat);
       const geo = new THREE.PlaneGeometry(220, 220, 120, 120);
       const p = geo.attributes.position as THREE.BufferAttribute;
@@ -418,11 +477,15 @@ export class Stage {
       geo.computeVertexNormals();
       const g = this.mesh(geo, mat, { cast: false, edges: false }); g.rotation.x = -Math.PI / 2; this.decor.add(g);
       for (let i = 0; i < 14; i++) { const r = this.mesh(new THREE.DodecahedronGeometry(0.6 + rr() * 1.2, 0), new THREE.MeshStandardMaterial({ color: 0x7a5f44, roughness: 1 }), { edges: false }); r.position.set((rr() - 0.5) * 70, 0.4, -8 - rr() * 40); r.scale.y = 0.7; this.decor.add(r); }
-    } else {                                   // studio
+    } else if (preset === 'studio') {
       ground(0x808791, 100);
       const wall = this.mesh(new THREE.PlaneGeometry(100, 40), new THREE.MeshStandardMaterial({ color: 0x9aa1ab, roughness: 1 }), { cast: false, edges: false });
       wall.position.set(0, 20, -16); this.decor.add(wall);
+    } else {
+      const kit: DecorKit = { root: this.decor, mesh: (g, m, o) => this.mesh(g, m, o), ground, box, leafMat: this.leafMat, canopies: this.canopies, terrain: null, setTerrain: (t) => { this.terrain = t; } };
+      if (!buildExtraDecor(preset, kit)) ground(0x808791, 100);
     }
+    this.leafSig = ''; this.groundSig = '';
     this.applyMode();
   }
 
@@ -430,8 +493,10 @@ export class Stage {
   private frame() {
     const t0 = performance.now();
     this.apply();
-    this.rainMat.uniforms.uTime.value = performance.now() / 1000;
+    const cam = this.cam;
+    this.renderPass.camera = cam;
     this.composer.render();
+    this.drawOverlay(cam);
     const dt = performance.now() - t0;
     this.fps = this.fps * 0.9 + (1000 / Math.max(1, dt)) * 0.1;
     this.onFrame?.(dt);
@@ -448,37 +513,109 @@ export class Stage {
     const elev = num(ev('sun'), 50) * Math.PI / 180, az = num(ev('sunAz'), 140) * Math.PI / 180;
     const dir = new THREE.Vector3(Math.cos(elev) * Math.sin(az), Math.sin(elev), Math.cos(elev) * Math.cos(az)).normalize();
     let sunInt = num(ev('sunInt'), 3), amb = num(ev('ambient'), 0.6);
-    const fog = num(ev('fog'), wd.fog), rain = num(ev('rain'), 0), wet = num(ev('wet'), 0);
+    const fog = num(ev('fog'), wd.fog), rain = num(ev('rain'), 0), wetT = num(ev('wet'), 0);
+    const cloud = num(ev('cloud'), 0.1), snow = num(ev('snow'), 0), storm = num(ev('storm'), 0), snowBase = num(ev('snowBase'), 0);
+    const leaf = num(ev('leaf'), 1), foliage = col(ev('foliage'), [0.2, 0.5, 0.17]), gTint = col(ev('groundTint'), [0.3, 0.46, 0.18]);
+    const gs = this.ground?.at(t) ?? { wet: 0, cover: 0 };
+    const wet = Math.max(gs.wet, wetT);
+    const cover = Math.max(Math.min(1, snowBase + snow * 0.6), gs.cover);
+    const L = storm > 0.05 && tl ? lightning(tl.seed, t) : { f: 0, k: -1 };
+    const flash = L.f * Math.min(1, storm);
+    const indoor = preset === 'interior';
+    sunInt *= num(ev('sunMul'), 1) * (1 - 0.6 * cloud);
+    // ciel : grisaille selon la couverture nuageuse, assombri par l'orage, éclairé par les éclairs
+    const grey = (c: number[]) => { const l = (c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11) * 0.85; const k = cloud * 0.7, d = 1 - 0.35 * storm; return c.map((x) => Math.min(1.5, (x + (l - x) * k) * d + flash * 0.55)); };
+    const topG = grey(top), botG = grey(bot);
     const exposure = num(ev('exposure'), 1);
     let sunC = sunCol;
     if (this.mode === 'shadow') { sunInt = Math.max(sunInt, 3.2); amb = 0.18; sunC = [1, 1, 1]; }
     if (this.mode === 'wire' || this.mode === 'face') { amb = 1; }
 
-    for (const m of [this.skyMat, this.skyMat2]) {
-      srgb(m.uniforms.uTop.value, top); srgb(m.uniforms.uBottom.value, bot);
-      m.uniforms.uSunDir.value.copy(dir); srgb(m.uniforms.uSunCol.value, sunC);
-    }
-    this.sky.position.copy(this.camera.position);
-    this.stars.position.copy(this.camera.position);
-    (this.stars.material as THREE.PointsMaterial).opacity = Math.max(0, Math.min(1, 1 - (top[0] + top[1] + top[2]) * 6)) * (1 - Math.min(1, fog * 8));
+    // ciel (Rayleigh + Mie, soleil, lune, étoiles, plafond nuageux) : uniformes partagés par le ciel visible et celui du PMREM
+    const night = num(ev('night'), 0), sAz = num(ev('sunAz'), 140);
+    const sElev = skyElevation(num(ev('sun'), 50), night);
+    const sdir = dirOf(sElev, sAz), sk = skyColors(sElev, cloud);
+    const lin = (c: number[]) => { const q = new THREE.Color(); q.setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace); return [q.r, q.g, q.b] as [number, number, number]; };
+    const hz = fogColor(lin(botG), sdir, sElev, cloud, storm, rain, snow, flash);
+    const U = this.skyU;
+    srgb(U.uTop.value, topG); srgb(U.uBottom.value, botG);
+    U.uSunDir.value.set(sdir[0], sdir[1], sdir[2]); U.uSunCol.value.setRGB(sk.sun[0], sk.sun[1], sk.sun[2]); U.uSkyAmb.value.setRGB(sk.amb[0], sk.amb[1], sk.amb[2]);
+    U.uHorizon.value.setRGB(hz[0], hz[1], hz[2]);
+    U.uDay.value = sk.day; U.uDusk.value = sk.dusk; U.uCloud.value = cloud; U.uAtmoK.value = ATMO_K * (1 - 0.2 * cloud);
+    U.uFlash.value = flash; U.uTime.value = t; U.uStars.value = (1 - sk.day) * (1 - Math.min(1, fog * 8));
+    if (night > 0.5) U.uMoonDir.value.copy(dir); else { const md = dirOf(30, sAz + 170); U.uMoonDir.value.set(md[0], md[1], md[2]); }
+    U.uMoonI.value = (0.3 + 0.7 * night) * (1 - 0.7 * sk.day); U.uMoonPh.value = moonPhase(num(ev('doy'), 0.55));
+    const wp = this.wind?.at(t) ?? [0, 0];
+    U.uCloudOff.value.set(wp[0] * 0.0016 + 0.0012 * t, wp[1] * 0.0016 + 0.0005 * t);
+    // le ciel suit la caméra rendue (plan ou édition)
+    this.sky.position.copy(this.cam.position);
 
     srgb(this.sun.color, sunC); this.sun.intensity = sunInt;
     this.sun.position.copy(dir).multiplyScalar(60); this.sun.target.position.set(0, 0, 0);
     srgb(this.hemi.color, top); srgb(this.hemi.groundColor, [bot[0] * 0.3, bot[1] * 0.3, bot[2] * 0.3]);
-    this.hemi.intensity = amb * (this.envOn ? 0.55 : 1.15);
+    this.hemi.intensity = amb * (this.envOn ? 0.55 : 1.15) + flash * 5;
     this.renderer.toneMappingExposure = (this.mode === 'wire' || this.mode === 'face') ? 1 : exposure;
 
     const fogOn = this.mode === 'render' || this.mode === 'material';
     if (fogOn && fog > 0.0005) {
       if (!(this.scene.fog instanceof THREE.FogExp2)) this.scene.fog = new THREE.FogExp2(0x000000, 0.01);
-      srgb(this.scene.fog.color, [bot[0] * 0.9, bot[1] * 0.9, bot[2] * 0.9]); (this.scene.fog as THREE.FogExp2).density = fog;
+      this.scene.fog.color.setRGB(hz[0], hz[1], hz[2]); (this.scene.fog as THREE.FogExp2).density = fog;
     } else this.scene.fog = null;
-    this.rainMat.uniforms.uRain.value = rain;
-    for (const m of this.groundMats) { m.roughness = 0.92 - wet * 0.78; m.metalness = wet * 0.25; m.envMapIntensity = 0.6 + wet * 1.2; }
+    // précipitations : chaque goutte reste fixe dans le monde, le volume suit la caméra ; le décalage vient du chemin du vent (fonction de t)
+    const wxOn = this.mode === 'render' && !indoor;
+    const wBase = num(ev('wind'), 1.5), wspd = windSpeed(wBase, 0.2 + 0.3 * Math.min(1, Math.max(0, (wBase - 1.5) / 16.5)), t, this.windPhase);
+    const th = windTheta(this.windTheta0, t), wvx = Math.cos(th) * wspd, wvz = Math.sin(th) * wspd;
+    const fwd = this.cam.getWorldDirection(new THREE.Vector3());
+    const camVel = new THREE.Vector3();
+    if (this.viewMode === 'plan' && tl) { const p0 = col(evalTrack(tl.tracks['cam.pos'], Math.max(0, t - 0.05)), [0, 1.7, 9]), p1 = col(evalTrack(tl.tracks['cam.pos'], t), [0, 1.7, 9]); camVel.set((p1[0] - p0[0]) / 0.05, (p1[1] - p0[1]) / 0.05, (p1[2] - p0[2]) / 0.05); if (t < 0.05) camVel.set(0, 0, 0); }
+    const proj = (this.h * this.renderer.getPixelRatio()) / (2 * Math.tan(this.cam.fov * Math.PI / 360));
+    const qs = PRECIP_SCALE[this.opts.skyQuality];
+    const mk = (fx: Precip, ky: number, kw: number, turb: number, amt: number) => {
+      const c = this.cam.position.clone().addScaledVector(fwd, fx.box.z * 0.3);
+      const offs = [0, 1, 2, 3].map((k) => { const sp = 0.82 + 0.12 * k; return new THREE.Vector3(wp[0] * kw * sp, ky * sp * t, wp[1] * kw * sp); });
+      updatePrecip(fx, amt, qs, new THREE.Vector3(wvx * kw, ky, wvz * kw), turb, c, offs, camVel, t, proj, fog);
+      if (!wxOn) fx.mesh.visible = false;
+    };
+    this.flashU.value = flash;
+    mk(this.rainFx, -17, 0.9, 0, rain * 0.72);
+    this.snowFx.uni.uColA.value.set('#d4dcec').multiplyScalar(0.45 * (1 + 1.4 * sk.day));
+    mk(this.snowFx, -1.6, 0.85, 0.7 + wspd * 0.06, snow * 0.62);
+    // éclair : tracé déterministe (graine, indice), reconstruit seulement quand l'indice change
+    if (L.k !== this.boltK && L.k >= 0 && tl) {
+      this.boltK = L.k;
+      const ts = strikeAt(tl.seed, L.k), cs = col(evalTrack(tl.tracks['cam.pos'], ts), [0, 1.7, 9]), ls = cameraLook(tl, ts);
+      const b = boltStrike(tl.seed, L.k, [cs[0], cs[1], cs[2]], [ls[0] - cs[0], ls[2] - cs[2]]);
+      for (const [name, arr] of [['position', b.pos], ['aDir', b.dir], ['aQ', b.q]] as const) { const at = this.bolt.g.attributes[name] as THREE.BufferAttribute; (at.array as Float32Array).set(arr); at.needsUpdate = true; }
+      this.bolt.g.setDrawRange(0, b.verts); this.boltShown = b.shown;
+    }
+    this.bolt.mat.uniforms.uI.value = flash; this.bolt.mat.uniforms.uFogDensity.value = fog;
+    this.bolt.mesh.visible = wxOn && this.boltShown && flash > 0.05 && L.k >= 0;
+    // saison : feuillage et sol
+    const lsig = [leaf, ...foliage].map((x) => Math.round(x * 100)).join(',');
+    if (lsig !== this.leafSig) {
+      this.leafSig = lsig; srgb(this.leafMat.color, foliage);
+      for (const c of this.canopies) { const s0 = c.userData.s0 as THREE.Vector3; c.visible = leaf > 0.04; c.scale.copy(s0).multiplyScalar(0.15 + 0.85 * leaf); }
+    }
+    const gsig = [cover, ...gTint].map((x) => Math.round(x * 100)).join(',');
+    const white = new THREE.Color(0.93, 0.95, 1);
+    if (gsig !== this.groundSig) {
+      this.groundSig = gsig;
+      for (const m of this.groundMats) {
+        const base = m.userData.base as THREE.Color; const sea = (m.userData.seasonal as number) ?? 0;
+        const tint = new THREE.Color().setRGB(gTint[0], gTint[1], gTint[2], THREE.SRGBColorSpace);
+        m.color.copy(base).lerp(tint, sea).lerp(white, Math.min(1, cover * 0.95));
+      }
+      if (this.terrain) {
+        const att = this.terrain.mesh.geometry.attributes.color as THREE.BufferAttribute; const b = this.terrain.base;
+        for (let i = 0; i < att.count; i++) att.setXYZ(i, b[i * 3] + (0.93 - b[i * 3]) * cover * 0.9, b[i * 3 + 1] + (0.95 - b[i * 3 + 1]) * cover * 0.9, b[i * 3 + 2] + (1 - b[i * 3 + 2]) * cover * 0.9);
+        att.needsUpdate = true;
+      }
+    }
+    for (const m of this.groundMats) { m.roughness = 0.92 - wet * 0.78 * (1 - cover); m.metalness = wet * 0.25 * (1 - cover); m.envMapIntensity = 0.6 + wet * 1.2; }
 
     // éclairage d'environnement (PMREM) depuis le ciel, mis à jour avec parcimonie
     if (this.envOn) {
-      const sig = [...top, ...bot, dir.x, dir.y, dir.z, sunInt].map((x) => Math.round(x * 12)).join(',');
+      const sig = [...top, ...bot, dir.x, dir.y, dir.z, sunInt, wet, cloud, night].map((x) => Math.round(x * 12)).join(',');
       const now = performance.now();
       if (sig !== this.envSig && now - this.envAt > 220) {
         this.envSig = sig; this.envAt = now;
@@ -490,36 +627,47 @@ export class Stage {
 
     // caméra
     const cp = col(evalTrack(tl?.tracks['cam.pos'], t), [0, 1.7, 9]);
-    const cl = col(evalTrack(tl?.tracks['cam.look'], t), [0, 1.2, 0]);
+    const cl = cameraLook(tl, t);
     this.camera.position.set(cp[0], cp[1], cp[2]);
     this.camera.lookAt(cl[0], cl[1], cl[2]);
     const fov = num(evalTrack(tl?.tracks['cam.fov'], t), 38);
     if (Math.abs(this.camera.fov - fov) > 1e-3) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
 
+    this.updateEditCam();
+    // ambiance de rendu : fondu entre deux looks (pistes compilées), appliquée dans le cadre du viewport
+    const lf = String(evalTrack(tl?.tracks['cam.ambianceFrom'], t) ?? 'neutre'), lt = String(evalTrack(tl?.tracks['cam.ambiance'], t) ?? 'neutre');
+    const lm = num(evalTrack(tl?.tracks['cam.ambianceMix'], t), 1);
+    const lookOn = (this.viewMode === 'plan' || this.lookInEdit) && (this.mode === 'render' || this.mode === 'material') && (lf !== 'neutre' || lt !== 'neutre');
+    this.look.pass.enabled = lookOn;
+    let lookBloom = 0;
+    if (lookOn) { const lp = blendLooks(lf, lt, lm, this.w / this.h); this.look.set(lp, t); lookBloom = lp.bloom; }
     this.bloomPass.enabled = this.bloomOn;
-    this.bloomPass.strength = 0.28 + wet * 0.12;
+    this.bloomPass.strength = (0.28 + wet * 0.12) * (1 + lookBloom * 0.8);
 
     // entités
     for (const e of this.ents.values()) {
       const tr = (p: string) => evalTrack(tl?.tracks[`${e.id}.${p}`], t);
       if (e.kind === 'object') {
         const s = tr('scale');
-        const p = tr('pos'), r = tr('rot'), c = tr('color');
+        const pv = this.preview.get(e.id);
+        const p = pv?.pos ?? tr('pos'), r = pv?.rot ?? tr('rot'), c = tr('color');
         e.group.visible = isNum(s) && isVec(p) && s > 0.001;
+        e.live = e.group.visible;
         if (!e.group.visible) continue;
         e.group.position.set(...(p as [number, number, number]));
         if (isVec(r)) e.group.rotation.set(r[0] * Math.PI / 180, r[1] * Math.PI / 180, r[2] * Math.PI / 180, 'YXZ');
         e.group.scale.setScalar(s as number);
         if (isVec(c) && !e.fixedTint) for (const m of e.tintMeshes) this.tint(m, c);
       } else {
-        const inten = num(tr('intensity'), 0), p = tr('pos'), c = col(tr('color'), [1, 0.8, 0.5]), a = tr('aim');
+        const pv = this.preview.get(e.id);
+        const inten = num(tr('intensity'), 0), p = pv?.pos ?? tr('pos'), c = col(tr('color'), [1, 0.8, 0.5]), a = pv?.aim ?? tr('aim');
         const l = e.light!;
         const live = isVec(p) && t >= e.createdAt - 1e-6;
-        l.visible = live;
+        l.visible = live; e.live = live;
         if (!live) { e.group.visible = false; continue; }
         const pp = p as number[];
         l.position.set(pp[0], pp[1], pp[2]); e.group.position.copy(l.position);
-        srgb(l.color, c);
+        srgb(l.color, this.mode === 'shadow' ? [1, 1, 1] : c);
         const k = l instanceof THREE.SpotLight ? SPOT_SCALE : l instanceof THREE.DirectionalLight ? 1 : LIGHT_SCALE;
         l.intensity = inten * k;
         if (e.target && isVec(a)) e.target.position.set(a[0], a[1], a[2]);
@@ -542,6 +690,197 @@ export class Stage {
     }
   }
 
+  // ─── Caméra d'édition ────────────────────────────────────────
+  private updateEditCam() {
+    const o = this.orbit, c = Math.cos(o.pitch);
+    this.editCam.position.set(o.target[0] + o.dist * Math.sin(o.yaw) * c, o.target[1] + o.dist * Math.sin(o.pitch), o.target[2] + o.dist * Math.cos(o.yaw) * c);
+    this.editCam.lookAt(o.target[0], o.target[1], o.target[2]);
+    this.editCam.updateMatrixWorld();
+    if (Math.abs(this.editCam.fov - o.fov) > 1e-3) { this.editCam.fov = o.fov; this.editCam.updateProjectionMatrix(); }
+  }
+  /** Reprend la pose de la caméra du plan comme point de départ de l'orbite. */
+  editFromPlan() {
+    const cp = this.camera.position;
+    const look = cameraLook(this.tl, this.t);
+    const t = new THREE.Vector3(look[0], look[1], look[2]);
+    const off = cp.clone().sub(t); let d = off.length();
+    if (d < 1) { t.copy(cp).addScaledVector(this.camera.getWorldDirection(new THREE.Vector3()), 8); off.copy(cp).sub(t); d = off.length(); }
+    this.orbit = { target: [t.x, t.y, t.z], dist: d, yaw: Math.atan2(off.x, off.z), pitch: Math.asin(Math.max(-1, Math.min(1, off.y / d))), fov: this.camera.fov };
+    this.editReady = true; this.onEditCam?.(this.getEditState());
+  }
+  setEditState(st: EditCamState | null) { if (st) { this.orbit = { ...st, target: [...st.target] as [number, number, number] }; this.editReady = true; } }
+  getEditState(): EditCamState { return { ...this.orbit, target: [...this.orbit.target] as [number, number, number] }; }
+  setLookInEdit(on: boolean) { this.lookInEdit = on; }
+  setViewMode(m: ViewMode) {
+    if (m === 'edit' && !this.editReady) this.editFromPlan();
+    this.viewMode = m;
+    this.host.dataset.view = m;
+  }
+  /** Pose de la caméra d'édition (pour caler la caméra du plan). */
+  editPose() { this.updateEditCam(); const o = this.orbit; return { pos: this.editCam.position.toArray() as [number, number, number], look: [...o.target] as [number, number, number], fov: o.fov }; }
+  /** Recentre la vue d'édition sur des entités (touche F). */
+  focus(ids: string[]) {
+    const b = new THREE.Box3();
+    for (const id of ids) { const e = this.ents.get(id); if (e?.live) b.union(this.boxOf(e)); }
+    if (b.isEmpty()) return false;
+    const c = b.getCenter(new THREE.Vector3()), r = b.getSize(new THREE.Vector3()).length() / 2;
+    this.orbit.target = [c.x, c.y, c.z];
+    this.orbit.dist = Math.max(3, ((r + 0.5) / Math.sin((this.orbit.fov * Math.PI) / 360)) * 0.9);
+    this.onEditCam?.(this.getEditState());
+    return true;
+  }
+
+  // ─── Sélection et gizmo ──────────────────────────────────────
+  setSelection(ids: string[]) { this.selIds = ids.filter((i) => this.ents.has(i)); }
+  setGizmo(mode: GizmoMode, space: GizmoSpace, snap: Snap) { this.gMode = mode; this.gSpace = space; this.gizmo.snap = snap; }
+  private boxOf(e: Ent): THREE.Box3 {
+    if (e.kind === 'light') return new THREE.Box3().setFromCenterAndSize(e.group.position, new THREE.Vector3(0.5, 0.5, 0.5));
+    return new THREE.Box3().setFromObject(e.group);
+  }
+  private outlines: THREE.LineSegments[] = [];
+  private outlineAt(i: number) {
+    if (!this.outlines[i]) {
+      const l = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({ color: 0x7dfcff, depthTest: false, transparent: true, opacity: 0.95, toneMapped: false }));
+      l.renderOrder = 998; this.outlines[i] = l; this.selGroup.add(l);
+    }
+    return this.outlines[i];
+  }
+  private drawOverlay(cam: THREE.PerspectiveCamera) {
+    if (!this.overlay.children.length) this.overlay.add(this.selGroup, this.gizmo.group);
+    const live = this.selIds.map((id) => this.ents.get(id)).filter((e): e is Ent => !!e && e.live);
+    this.outlines.forEach((l) => (l.visible = false));
+    live.forEach((e, i) => {
+      const l = this.outlineAt(i), b = this.boxOf(e); const sz = b.getSize(new THREE.Vector3()).addScalar(0.08);
+      l.visible = true; b.getCenter(l.position); l.scale.copy(sz);
+    });
+    // gizmo : pivot au centre de la sélection, repère local = premier objet
+    if (live.length && this.gMode !== 'select') {
+      const c = new THREE.Vector3(); live.forEach((e) => c.add(e.group.position)); c.multiplyScalar(1 / live.length);
+      const first = live[0];
+      this.gizmo.place(this.gMode, this.gSpace, [c.x, c.y, c.z], first.kind === 'object' ? first.group.quaternion : null);
+    } else if (!this.gizmo.dragging) this.gizmo.place('select', 'world', null, null);
+    this.gizmo.update(cam, this.h);
+    const ac = this.renderer.autoClear;
+    this.renderer.autoClear = false; this.renderer.clearDepth();
+    this.renderer.render(this.overlay, cam);
+    this.renderer.autoClear = ac;
+  }
+  /** Position écran (px CSS dans le canvas) du centre d'une entité, ou null si hors champ. */
+  screenOf(id: string): { x: number; y: number } | null {
+    const e = this.ents.get(id); if (!e?.live) return null;
+    this.cam.updateMatrixWorld();
+    const v = this.boxOf(e).getCenter(new THREE.Vector3()).project(this.cam);
+    if (v.z > 1 || v.z < -1) return null;
+    return { x: ((v.x + 1) / 2) * this.w, y: ((1 - v.y) / 2) * this.h };
+  }
+  /** Position écran du pivot du gizmo et de ses poignées (diagnostic / tests scriptés). */
+  gizmoScreen(handle: string): { x: number; y: number } | null { return this.gizmo.screenOf(handle, this.cam, this.w, this.h); }
+  private ndc(ev: { clientX: number; clientY: number }) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+  }
+  private visibleChain(o: THREE.Object3D) { for (let p: THREE.Object3D | null = o; p; p = p.parent) if (!p.visible) return false; return true; }
+  /** Entité sous le pointeur : maillages des objets, proximité du rayon pour les lampes. */
+  pickAt(ndc: THREE.Vector2): string | null {
+    const cam = this.cam; cam.updateMatrixWorld(); this.ray.setFromCamera(ndc, cam);
+    let best: string | null = null, bd = Infinity;
+    const objs = [...this.ents.values()].filter((e) => e.kind === 'object' && e.live).map((e) => e.group);
+    for (const h of this.ray.intersectObjects(objs, true)) {
+      if (!this.visibleChain(h.object) || (h.object as THREE.Line).isLine) continue;
+      let o: THREE.Object3D | null = h.object; while (o && !o.userData.entId) o = o.parent;
+      if (o) { bd = h.distance; best = o.userData.entId as string; }
+      break;
+    }
+    for (const e of this.ents.values()) {
+      if (e.kind !== 'light' || !e.live) continue;
+      const p = e.group.position, d = p.distanceTo(cam.position);
+      if (this.ray.ray.distanceToPoint(p) < Math.max(0.35, d * 0.025) && d - 0.5 < bd) { bd = d - 0.5; best = e.id; }
+    }
+    return best;
+  }
+  private rectIds(r: RectPx): string[] {
+    const out: string[] = [];
+    for (const e of this.ents.values()) { const s = this.screenOf(e.id); if (s && s.x >= Math.min(r.x0, r.x1) && s.x <= Math.max(r.x0, r.x1) && s.y >= Math.min(r.y0, r.y1) && s.y <= Math.max(r.y0, r.y1)) out.push(e.id); }
+    return out;
+  }
+  private bindInput() {
+    const el = this.renderer.domElement;
+    el.style.touchAction = 'none';
+    const local = (ev: PointerEvent) => { const r = el.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; };
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    el.addEventListener('pointerdown', (ev) => {
+      el.setPointerCapture(ev.pointerId);
+      const p = local(ev);
+      this.cam.updateMatrixWorld();
+      if (ev.button === 0) {
+        const hd = this.selIds.length && this.tl ? this.gizmo.pick(this.ndc(ev), this.cam) : null;
+        if (hd && this.tl) {
+          const base = entityStates(this.tl, this.t, this.selIds);
+          if (base.length && this.gizmo.begin(hd, this.ndc(ev), this.cam, base.length)) { this.gBase = base; this.gLast = null; return; }
+        }
+        this.press = { x: p.x, y: p.y, shift: ev.shiftKey, rect: false };
+      } else if (ev.button === 2 || ev.button === 1) {
+        ev.preventDefault();
+        if (this.viewMode !== 'edit') { this.onNeedEdit?.(); this.setViewMode('edit'); }
+        this.camDrag = { x: p.x, y: p.y, pan: ev.button === 1 || ev.shiftKey };
+      }
+    });
+    el.addEventListener('pointermove', (ev) => {
+      const p = local(ev);
+      if (this.gBase) {
+        const g = this.gizmo.move(this.ndc(ev), this.cam);
+        if (g) {
+          this.gLast = g;
+          this.preview.clear();
+          for (const s of transformStates(this.gBase, g)) this.preview.set(s.id, { pos: s.pos, rot: s.rot, aim: s.aim });
+          this.gizmo.follow(g.kind === 'move' ? g.delta : [0, 0, 0]);
+        }
+        return;
+      }
+      if (this.press) {
+        if (!this.press.rect && Math.hypot(p.x - this.press.x, p.y - this.press.y) > 5) this.press.rect = true;
+        if (this.press.rect) this.onRect?.({ x0: this.press.x, y0: this.press.y, x1: p.x, y1: p.y }, null, this.press.shift);
+        return;
+      }
+      if (this.camDrag) {
+        const dx = p.x - this.camDrag.x, dy = p.y - this.camDrag.y; this.camDrag.x = p.x; this.camDrag.y = p.y;
+        const o = this.orbit;
+        if (this.camDrag.pan) {
+          const k = (2 * o.dist * Math.tan((o.fov * Math.PI) / 360)) / this.h;
+          const right = new THREE.Vector3().setFromMatrixColumn(this.editCam.matrixWorld, 0), up = new THREE.Vector3().setFromMatrixColumn(this.editCam.matrixWorld, 1);
+          const d = right.multiplyScalar(-dx * k).addScaledVector(up, dy * k);
+          o.target = [o.target[0] + d.x, o.target[1] + d.y, o.target[2] + d.z];
+        } else { o.yaw -= dx * 0.006; o.pitch = Math.max(-1.5, Math.min(1.5, o.pitch + dy * 0.006)); }
+        this.onEditCam?.(this.getEditState());
+        return;
+      }
+      const n = this.ndc(ev);
+      this.gizmo.setHover(this.selIds.length ? n : null, this.cam);
+      el.style.cursor = this.selIds.length && this.gizmo.pick(n, this.cam) ? 'grab' : '';
+    });
+    el.addEventListener('pointerup', (ev) => {
+      if (el.hasPointerCapture(ev.pointerId)) el.releasePointerCapture(ev.pointerId);
+      if (this.gBase) {
+        const g = this.gLast; this.gizmo.end(); this.gBase = null; this.gLast = null;
+        if (g && this.onGesture) { if (!this.onGesture(g)) this.preview.clear(); } else this.preview.clear();
+        return;
+      }
+      if (this.press) {
+        const pr = this.press; this.press = null; const p = local(ev);
+        if (pr.rect) this.onRect?.(null, this.rectIds({ x0: pr.x, y0: pr.y, x1: p.x, y1: p.y }), pr.shift);
+        else this.onPick?.(this.pickAt(this.ndc(ev)), pr.shift);
+      }
+      this.camDrag = null;
+    });
+    el.addEventListener('pointercancel', () => { this.gizmo.cancel(); this.gBase = null; this.preview.clear(); this.press = null; this.camDrag = null; this.onRect?.(null, null, false); });
+    el.addEventListener('wheel', (ev) => {
+      ev.preventDefault();
+      if (this.viewMode !== 'edit') { this.onNeedEdit?.(); this.setViewMode('edit'); }
+      this.orbit.dist = Math.max(0.8, Math.min(300, this.orbit.dist * Math.exp(ev.deltaY * 0.0012)));
+      this.onEditCam?.(this.getEditState());
+    }, { passive: false });
+  }
+
   /** Image PNG du rendu courant (diagnostic). */
   snapshot(): string { this.frame(); return this.renderer.domElement.toDataURL('image/png'); }
 
@@ -549,7 +888,9 @@ export class Stage {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
-    this.envRT?.dispose(); this.pmrem.dispose(); this.composer.dispose();
+    this.envRT?.dispose(); this.pmrem.dispose(); this.composer.dispose(); this.gizmo.dispose();
+    for (const o of [this.rainFx, this.snowFx]) { o.g.dispose(); (o.mesh.material as THREE.Material).dispose(); }
+    this.bolt.g.dispose(); this.bolt.mat.dispose(); this.skyMat.dispose(); this.skyMat2.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

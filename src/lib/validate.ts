@@ -63,8 +63,11 @@ export function validate(g: Graph): Problem[] {
       const vals = Array.isArray(v) ? v : [v];
       for (const x of vals) if (isExpr(x)) { const e = checkExpr(exprBody(x)); if (e) P.push({ level: 'error', msg: `${n.id}.${key} : ${e}`, nodeId: n.id }); }
       const spec = k.params.find((p) => p.key === key);
-      if (spec?.kind === 'select' && typeof v === 'string' && !isExpr(v) && !spec.options!.includes(v))
+      if (spec?.kind === 'select' && typeof v === 'string' && !isExpr(v) && !spec.options!.includes(v) && !(key === 'material' && g.materials?.[v]))
         P.push({ level: 'warn', msg: `${n.id}.${key} : « ${v} » n'est pas dans le catalogue.`, nodeId: n.id });
+      // bornes du catalogue pour les paramètres numériques de l'environnement (heure, nuages, intensité)
+      if (n.type === 'environment' && spec?.kind === 'number' && typeof v === 'number' && ((spec.min !== undefined && v < spec.min) || (spec.max !== undefined && v > spec.max)))
+        P.push({ level: 'warn', msg: `${n.id}.${key} : ${v} est hors de [${spec.min}, ${spec.max}] (valeur bornée à la compilation).`, nodeId: n.id });
     }
     if (n.type === 'script') {
       try { new Function('t', 'd', 'i', 'rand', 'ctx', 'Math', n.code ?? ''); }

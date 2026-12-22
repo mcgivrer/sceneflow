@@ -1,8 +1,14 @@
 <script lang="ts">
+  import LookThumb from './LookThumb.svelte';
+  import { evalTrack } from '../lib/tracks';
   import { app } from '../lib/app.svelte';
-  import { KINDS, LABELS, EASES, DEFAULT_SCRIPT } from '../lib/catalog';
+  import { KINDS, LABELS, EASES, DEFAULT_SCRIPT, nodeIcon } from '../lib/catalog';
+  import Icon from './Icon.svelte';
+  import IconButton from './IconButton.svelte';
   import type { ParamSpec } from '../lib/catalog';
   import type { ParamValue, Scalar } from '../lib/types';
+  import { layout } from '../lib/layout.svelte';
+  import { materialDef } from '../lib/materials';
 
   const node = $derived(app.node(app.selNode));
   const spec = $derived(node ? KINDS[node.type] : undefined);
@@ -55,8 +61,8 @@
 <div class="insp">
   {#if node && spec}
     <div class="row between">
-      <div class="ttl" style="color:{spec.color}">{spec.glyph} {spec.label}</div>
-      {#if node.type !== 'start' && node.type !== 'end'}<button onclick={removeSel} title="Supprimer le nœud">Supprimer</button>{/if}
+      <div class="ttl tt" style="color:{spec.color}"><Icon name={nodeIcon(node.type)} size={16} /> {spec.label}</div>
+      {#if node.type !== 'start' && node.type !== 'end'}<IconButton icon="delete" tip="Supprimer le nœud" onclick={removeSel} />{/if}
     </div>
     <p class="dim help">{spec.help}</p>
     <label class="fld"><span>Identifiant</span><input value={node.id} readonly /></label>
@@ -76,10 +82,10 @@
       {@const v = node.params[p.key]}
       <div class="fld2">
         <div class="row between"><span class="lab">{p.label}</span>
-          {#if p.optional && v !== null && v !== undefined && v !== ''}<button class="mini" onclick={() => setParam(p.key, null)} title="Revenir à « inchangé »">∅</button>{/if}
+          {#if p.optional && v !== null && v !== undefined && v !== ''}<IconButton icon="unset" compact size={14} label="Revenir à « inchangé » : {p.label}" onclick={() => setParam(p.key, null)} />{/if}
         </div>
         {#if p.optional && (v === null || v === undefined || v === '')}
-          <button onclick={() => enable(p)} class="unset">inchangé — définir…</button>
+          <IconButton icon="edit" text="inchangé" class="unset" label="Définir : {p.label}" onclick={() => enable(p)} />
         {:else if p.kind === 'vec3'}
           <div class="g3">
             {#each [0, 1, 2] as i}
@@ -91,11 +97,22 @@
         {:else if p.kind === 'color'}
           <div class="row"><input type="color" value={typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : '#888888'} oninput={(e) => setParam(p.key, e.currentTarget.value)} />
             <input value={show(v as Scalar)} onchange={(e) => setParam(p.key, e.currentTarget.value)} /></div>
+        {:else if p.kind === 'select' && p.key === 'material' && node.type === 'object'}
+          <div class="row between matrow">
+            <span><b>{materialDef(String(v)).label}</b> <span class="dim">· {String(v)}</span></span>
+            <IconButton icon="view-materials" label="Ouvrir dans Matériaux" tip="Ouvrir dans Matériaux : choisir, appliquer ou personnaliser le matériau" onclick={() => layout.reveal('mat')} />
+          </div>
         {:else if p.kind === 'select'}
           <select value={String(v)} onchange={(e) => setParam(p.key, e.currentTarget.value)}>
             {#each p.options ?? [] as o}<option value={o}>{optLabel(o)}</option>{/each}
             {#if typeof v === 'string' && !(p.options ?? []).includes(v)}<option value={v}>{v} (hors catalogue)</option>{/if}
           </select>
+          {#if p.key === 'ambiance'}<LookThumb id={String(v)} />
+            {#if myExecs[0] && String(evalTrack(app.tl?.tracks['cam.ambiance'], app.t) ?? 'neutre') !== String(v)}
+              <div class="row between"><span class="dim hint">Visible à {myExecs[0].t0.toFixed(1).replace('.', ',')} s, quand ce plan démarre.</span>
+                <IconButton icon="view-plan" label="Aller à ce plan" tip="Aller à ce plan : place la lecture là où son ambiance est pleinement visible" onclick={() => { app.playing = false; app.t = Math.min(app.tl?.duration ?? 0, (myExecs[0].t1 > myExecs[0].t0 ? myExecs[0].t1 - 0.01 : myExecs[0].t0 + 0.01)); }} /></div>
+            {/if}
+          {/if}
         {:else if p.kind === 'bool'}
           <label class="row"><input type="checkbox" checked={v === true} onchange={(e) => setParam(p.key, e.currentTarget.checked)} /> oui</label>
         {:else}
@@ -107,7 +124,7 @@
     <datalist id="targets">{#each targets as t}<option value={t}></option>{/each}</datalist>
     {#if node.type === 'script'}
       <div class="fld2">
-        <div class="row between"><span class="lab">Code JS (pur)</span><button class="mini" onclick={() => setCode(DEFAULT_SCRIPT)}>Exemple</button></div>
+        <div class="row between"><span class="lab">Code JS (pur)</span><IconButton icon="example" tip="Insérer le code d'exemple" label="Insérer le code d'exemple" compact size={14} onclick={() => setCode(DEFAULT_SCRIPT)} /></div>
         <textarea class="code" rows="9" spellcheck="false" value={node.code ?? ''} oninput={(e) => setCode(e.currentTarget.value)}></textarea>
         <span class="dim hint">Variables : t, d, i, rand(), ctx. Exécuté dans un Web Worker à la compilation, cuit à 30 éch./s. Écrit par l'humain uniquement : l'assistant n'écrit jamais de JS.</span>
       </div>
@@ -119,7 +136,7 @@
       {:else}<div class="dim">jamais atteint dans cette exécution</div>{/if}
     </div>
   {:else if link && linkNodes}
-    <div class="row between"><div class="ttl">⤳ Lien</div><button onclick={removeSel}>Supprimer</button></div>
+    <div class="row between"><div class="ttl">⤳ Lien</div><IconButton icon="delete" tip="Supprimer le lien" onclick={removeSel} /></div>
     <p class="muted">{linkNodes.a?.name ?? link.from} → {linkNodes.b?.name ?? link.to}</p>
     <label class="fld"><span>Nom</span><input value={link.name ?? ''} oninput={(e) => setLink('name', e.currentTarget.value)} /></label>
     <label class="fld"><span>Condition (if)</span><input value={link.if ?? ''} oninput={(e) => setLink('if', e.currentTarget.value)} placeholder="ex. i < count, done, seed % 2 === 0" /></label>
@@ -147,8 +164,8 @@
   .help { margin: 0; font-size: 12px; } .hint { font-size: 11px; margin: 0; }
   ul.help { padding-left: 18px; display: grid; gap: 4px; }
   .fld2 { display: grid; gap: 4px; } .lab { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
-  .mini { min-height: 24px; padding: 0 8px; font-size: 11px; }
-  .unset { text-align: left; color: var(--dim); border-style: dashed; min-height: 34px; }
+  .matrow { gap: 8px; flex-wrap: wrap; }
+  .insp :global(.icb.unset) { justify-content: flex-start; color: var(--dim); border-style: dashed; min-height: 34px; width: 100%; } .tt { display: inline-flex; align-items: center; gap: 6px; }
   .code { font-size: 12px; min-height: 150px; overflow: auto; background: #04080c; }
   .exe { border-top: 1px solid var(--line2); padding-top: 8px; display: grid; gap: 2px; font-size: 12px; }
 </style>

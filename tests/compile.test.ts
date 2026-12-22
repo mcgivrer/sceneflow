@@ -93,3 +93,55 @@ test('scénario d\'exemple', () => {
   assert.ok(tl.execs.some((e) => e.nodeId === 'turn') && !tl.execs.some((e) => e.nodeId === 'walk'));
   assert.ok(compile(exampleGraph(), 8).execs.some((e) => e.nodeId === 'walk'));
 });
+
+test('la caméra suit une entité mobile (piste de cible)', async () => {
+  const { cameraLook } = await import('../src/lib/camera');
+  const g = G([N('start', 'start'), N('h', 'object', { shape: 'character', pos: [0, 0, 0], scale: 1, color: '#fff', material: 'matte' }),
+    N('c', 'camera', { pos: [0, 2, 10], look: 'h', lens: 35 }, { duration: 0 }),
+    N('a', 'animate', { target: 'h', move: [10, 0, 0], rotate: null, scale: null, color: null, intensity: null, relative: false }, { duration: 4 }), N('end', 'end')],
+    [{ from: 'start', to: 'h' }, { from: 'h', to: 'c' }, { from: 'c', to: 'a' }, { from: 'a', to: 'end' }]);
+  const tl = compile(g);
+  assert.equal(tl.problems.filter((p) => p.level === 'error').length, 0);
+  assert.ok(Math.abs(cameraLook(tl, 0)[0] - 0) < 1e-6);
+  assert.ok(Math.abs(cameraLook(tl, 2)[0] - 5) < 1e-6);
+  assert.ok(Math.abs(cameraLook(tl, 4)[0] - 10) < 1e-6);
+});
+
+const envGraph = (params: Record<string, any>, dur = 0, seed = 1) => G([N('start', 'start'), N('e', 'environment', params, { duration: dur }), N('end', 'end')],
+  [{ from: 'start', to: 'e' }, { from: 'e', to: 'end' }], seed);
+
+test('saison : fondu du feuillage sur la durée du nœud, hiver = pas de feuilles', () => {
+  const g = G([N('start', 'start'), N('a', 'environment', { preset: 'forest', time: 'day', weather: 'clear', season: 'summer' }), N('b', 'environment', { preset: 'forest', time: 'day', weather: 'clear', season: 'winter' }, { duration: 4 }), N('end', 'end')],
+    [{ from: 'start', to: 'a' }, { from: 'a', to: 'b' }, { from: 'b', to: 'end' }]);
+  const tl = compile(g);
+  assert.equal(evalTrack(tl.tracks['env.leaf'], 0), 1);
+  const mid = evalTrack(tl.tracks['env.leaf'], 2) as number;
+  assert.ok(mid > 0.2 && mid < 0.8, String(mid));
+  assert.equal(evalTrack(tl.tracks['env.leaf'], 4), 0);
+  assert.ok((evalTrack(tl.tracks['env.snowBase'], 4) as number) > 0.4);
+  assert.equal(evalTrack(tl.tracks['env.preset'], 1), 'forest');
+});
+
+test('météo : orage et neige pilotent leurs pistes', () => {
+  const st = compile(envGraph({ preset: 'sf-street', time: 'night', weather: 'storm', season: 'summer' }));
+  assert.equal(evalTrack(st.tracks['env.storm'], 0), 1);
+  assert.ok((evalTrack(st.tracks['env.rain'], 0) as number) > 1);
+  const sn = compile(envGraph({ preset: 'mountain', time: 'day', weather: 'snow', season: 'winter' }));
+  assert.equal(evalTrack(sn.tracks['env.snow'], 0), 1);
+});
+
+test('météo « auto » : déterministe selon la graine, pondérée par la saison', async () => {
+  const { lightning } = await import('../src/lib/tracks');
+  const wx = (season: string, seed: number) => {
+    const tl = compile(envGraph({ preset: 'forest', time: 'day', weather: 'auto', season }, 0, seed));
+    return (evalTrack(tl.tracks['env.snow'], 0) as number) > 0.5 ? 'snow' : (evalTrack(tl.tracks['env.rain'], 0) as number) > 0.5 ? 'rain' : 'other';
+  };
+  assert.equal(wx('winter', 42), wx('winter', 42));
+  let w = 0, s = 0;
+  for (let i = 1; i <= 200; i++) { if (wx('winter', i) === 'snow') w++; if (wx('summer', i) === 'snow') s++; }
+  assert.ok(w > 50 && w < 110, 'neige en hiver ' + w);
+  assert.equal(s, 0);
+  assert.equal(lightning(7, 3.3).f, lightning(7, 3.3).f);
+  let any = 0; for (let t = 0; t < 30; t += 0.1) if (lightning(7, t).f > 0.5) any++;
+  assert.ok(any > 3);
+});

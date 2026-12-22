@@ -33,6 +33,22 @@ with sync_playwright() as p:
     pg.screenshot(path=SH + 'ambiance_inspecteur.png')
     pg.keyboard.press('Control+z'); until("!__stage.look.pass.enabled")
     check('annuler remet Standard', not pg.evaluate("__stage.look.pass.enabled"))
+    # --- ambiance d'ouverture : le premier plan (coupe franche, à t0 > 0) s'applique dès t = 0
+    pg.evaluate("(()=>{__app.graph.nodes.find(n=>n.id==='cam1').params.ambiance='sepia';__app.playing=false;__app.t=0;__app.scheduleCompile(0)})()")
+    t0 = pg.evaluate("__app.tl.execs.find(e=>e.nodeId==='cam1').t0")
+    until("__stage.look.pass.enabled && __stage.look.pass.uniforms.uMono.value > 0.5 && __stage.look.pass.uniforms.uTime.value < 0.02")
+    check(f'ambiance d\'ouverture : active à t = 0 alors que le premier plan démarre à {t0:.1f} s', t0 > 1 and pg.evaluate("__app.t") == 0 and pg.evaluate("__stage.look.pass.enabled"))
+    hint = pg.locator('.insp .hint', has_text='Visible à'); go = pg.locator('.insp button[aria-label="Aller à ce plan"]')
+    check('ambiance d\'ouverture visible : ni indication ni bouton « Aller à ce plan »', hint.count() == 0 and go.count() == 0)
+    # --- plan suivant : son ambiance n'est pas affichée à t = 0, l'inspecteur le dit et propose d'y aller
+    pg.evaluate("(()=>{const g=__app.graph;g.nodes.find(n=>n.id==='cam1').params.ambiance='neutre';g.nodes.find(n=>n.id==='camA').params.ambiance='nb';__app.t=0;__app.scheduleCompile(0);__app.select('camA')})()"); W(900)
+    ta = pg.evaluate("__app.tl.execs.find(e=>e.nodeId==='camA').t0"); want = f'Visible à {ta:.1f}'.replace('.', ',') + ' s, quand ce plan démarre.'
+    check('inspecteur : « Visible à X s, quand ce plan démarre. »', hint.count() == 1 and hint.inner_text() == want, hint.inner_text() if hint.count() else 'absent')
+    check('inspecteur : bouton-icône « Aller à ce plan » (view-plan)', go.count() == 1 and go.get_attribute('data-icon') == 'view-plan')
+    go.scroll_into_view_if_needed(); go.click(); until("__stage.look.pass.enabled && __stage.look.pass.uniforms.uMono.value > 0.9")
+    check('« Aller à ce plan » : lecture arrêtée sur le plan, ambiance pleinement visible', not pg.evaluate("__app.playing") and pg.evaluate("__app.t") >= ta, f'{pg.evaluate("__app.t"):.2f} s')
+    W(300); check('une fois sur le plan, l\'indication et le bouton disparaissent', hint.count() == 0 and go.count() == 0)
+    pg.evaluate("(()=>{__app.graph.nodes.find(n=>n.id==='camA').params.ambiance='neutre';__app.t=7;__app.scheduleCompile(0);__app.select('cam1')})()"); W(900)
     # --- une capture par ambiance, même scène
     for i in IDS:
         pg.evaluate(f"(()=>{{__app.graph.nodes.find(n=>n.id==='cam1').params.ambiance='{i}';__app.scheduleCompile(0);__app.t=7}})()"); W(300)
@@ -99,3 +115,5 @@ with sync_playwright() as p:
     txt = pg.locator('.dsl textarea').first.input_value(); check('DSL YAML contient ambiance', 'ambiance: nb' in txt)
     print('erreurs console:', [e for e in errs if 'GL Driver' not in e][:3])
     ko = [x[0] for x in res if not x[1]]; print('RESULT', len(res) - len(ko), '/', len(res), 'KO:', ko)
+    b.close()
+    raise SystemExit(1 if ko else 0)

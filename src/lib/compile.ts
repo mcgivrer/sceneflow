@@ -414,6 +414,15 @@ export function compile(g: Graph, seed: number = g.seed, opt: CompileOptions = {
   }
 
   for (const [k, tr] of T) tl.tracks[k] = tr.bake();
+  // ambiance d'ouverture : si le premier plan est une coupe franche, son ambiance vaut dès t = 0 (sinon elle resterait invisible jusqu'à la coupe)
+  const cams = new Map(g.nodes.filter((n) => n.type === 'camera').map((n) => [n.id, n.params.ambiance]));
+  const cam0 = tl.execs.filter((x) => cams.has(x.nodeId)).sort((x, y) => x.t0 - y.t0 || x.t1 - y.t1)[0];
+  const open0 = cam0 && cams.get(cam0.nodeId);
+  if (cam0 && cam0.t0 > 1e-9 && cam0.t1 - cam0.t0 < 1e-9 && isLook(open0) && open0 !== DEFAULT_LOOK && tl.tracks['cam.ambiance']) {
+    tl.tracks['cam.ambiance'].unshift({ t: 0, v: open0, step: true });
+    tl.tracks['cam.ambianceFrom'].unshift({ t: 0, v: open0, step: true });
+    tl.tracks['cam.ambianceMix'].unshift({ t: 0, v: 1, step: true });
+  }
   tl.duration = Math.max(endT, ...tl.execs.map((x) => x.t1), 0);
   if (!tl.endReached) warn('warn', 'Aucune branche n\'atteint End.');
   tl.ms = Date.now() - t00;

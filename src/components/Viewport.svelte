@@ -77,7 +77,7 @@
   const folded = $derived(btns.filter((b) => !shown.has(b.id)));
   let more = $state<{ x: number; y: number } | null>(null);
   let moreBtn = $state<HTMLElement>();
-  const moreItems = $derived<MenuItem[]>(folded.map((b) => ({ id: b.id, label: (b.pressed || b.on ? '✓ ' : '') + ICONS[b.icon].label, shortcut: ICONS[b.icon].key, enabled: true })));
+  const moreItems = $derived<MenuItem[]>(folded.map((b) => ({ id: b.id, label: (b.pressed || b.on ? '✓ ' : '') + ICONS[b.icon].label, icon: b.icon, shortcut: ICONS[b.icon].key, enabled: true })));
   const showMore = () => { const r = moreBtn!.getBoundingClientRect(); more = { x: r.left, y: r.bottom + 2 }; };
 
   const optList = [
@@ -173,6 +173,6 @@
   .camsel { width: auto; min-width: 140px; background: rgba(8, 13, 19, .9); }
   .rect { position: absolute; border: 1px dashed #7dfcff; background: rgba(125, 252, 255, .08); pointer-events: none; z-index: 2; }
   .notice { position: absolute; left: 50%; top: 120px; transform: translateX(-50%); width: min(520px, 90%); background: rgba(24, 18, 6, .94); border: 1px solid var(--warn); padding: 10px 14px; z-index: 4; display: grid; gap: 4px; }
-  .notice p { margin: 0; color: var(--text); } .notice b { color: var(--warn); } .notice :global(.ib) { justify-self: end; }
+  .notice p { margin: 0; color: var(--text); } .notice b { color: var(--warn); } .notice :global(.icb) { justify-self: end; }
   :global(.cv[data-view='edit']) { outline: 2px solid color-mix(in srgb, var(--warn) 70%, transparent); outline-offset: -2px; }
 </style>

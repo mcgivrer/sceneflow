@@ -84,6 +84,19 @@ test('compilateur : piste d\'ambiance, fondu sur la durée du nœud, coupe franc
   assert.equal(evalTrack(t2.tracks['cam.ambianceMix'], eb.t0 + 0.001), 1);
 });
 
+test('ambiance d\'ouverture : le premier plan en coupe franche s\'applique dès t = 0', () => {
+  const g = exampleGraph(); g.nodes.find((n) => n.id === 'cam1')!.params.ambiance = 'nolan35';
+  const tl = compile(g), ex = tl.execs.filter((e) => e.nodeId === 'cam1')[0];
+  assert.ok(ex.t0 > 1, 'le premier plan démarre après le début du scénario');
+  for (const t of [0, ex.t0 / 2, ex.t0 + 0.01]) {
+    assert.equal(evalTrack(tl.tracks['cam.ambiance'], t), 'nolan35', `t=${t}`);
+    assert.equal(evalTrack(tl.tracks['cam.ambianceMix'], t), 1, `t=${t}`);
+  }
+  // un plan suivant ne remonte pas avant sa propre coupe
+  const h = exampleGraph(); h.nodes.find((n) => n.id === 'camA')!.params.ambiance = 'sepia';
+  assert.notEqual(evalTrack(compile(h).tracks['cam.ambiance'], 0), 'sepia');
+});
+
 test('compatibilité : sans ambiance, aucune piste ajoutée ; valeur inconnue signalée', () => {
   const tl = compile(exampleGraph());
   assert.equal(tl.tracks['cam.ambiance'], undefined);

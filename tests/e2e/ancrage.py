@@ -20,7 +20,7 @@ with sync_playwright() as p:
     zones = lambda: pg.evaluate("[...document.querySelectorAll('.dockarea [data-zone]')].map(z=>{const r=z.getBoundingClientRect();return {id:z.dataset.zone,views:[...z.querySelectorAll('.slot[data-slot]')].map(s=>s.dataset.slot),x:r.x,y:r.y,w:r.width,h:r.height}})")
     zof = lambda v: next((z for z in zones() if v in z['views']), None)
     def reset():
-        pg.click('button:has-text("Disposition")'); W(150); pg.click('button:has-text("Réinitialiser la disposition")'); W(300); pg.click('button:has-text("Disposition")'); W(300)
+        pg.click('button[aria-label="Disposition"]'); W(150); pg.click('button[aria-label="Réinitialiser la disposition"]'); W(300); pg.click('button[aria-label="Disposition"]'); W(300)
     def grip(v, float_=False):
         return pg.locator(('[data-float=%s] ' % v if float_ else '') + '[data-grip=%s]' % v).first
     def drag(v, tx, ty, shot=None, float_=False):

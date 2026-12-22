@@ -219,3 +219,7 @@ Les performances sur GPU réel ne sont pas mesurées (captures faites en rendu l
 ## Feuille de route
 
 Phase 2 : éditeur 3D d'objets (points, arêtes, faces) et sculpt.
+
+## Licence
+
+[Apache License 2.0](LICENSE) — © 2026 Frédéric Delorme.

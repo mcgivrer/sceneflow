@@ -24,7 +24,7 @@ with sync_playwright() as p:
     H = lambda pg, id: pg.locator('#acch-' + id)
     exp = lambda pg, id: H(pg, id).get_attribute('aria-expanded') == 'true'
     state = lambda pg: {i: exp(pg, i) for i in ['inspect', 'mat', 'dsl', 'problems']}
-    order = lambda pg: pg.evaluate("[...document.querySelectorAll('.acc .sec')].map(s=>s.dataset.sec)")
+    order = lambda pg: pg.evaluate("[...document.querySelectorAll('[data-zone=panel] .acc .sec, [data-zone=narrow] .acc .sec')].map(s=>s.dataset.sec)")
     stored = lambda pg: json.loads(pg.evaluate("localStorage.getItem('sceneflow.layout.v3')") or 'null')
     def pzone(st):
         def w(n): return [n] if n['t'] == 'zone' else [z for k in n['kids'] for z in w(k)]
@@ -48,10 +48,10 @@ with sync_playwright() as p:
     for i in ['mat', 'dsl', 'problems']: H(pg, i).click()
     pg.wait_for_timeout(400)
     check('4 sections ouvertes à la fois', all(state(pg).values()), str(state(pg)))
-    hs = {i: body_h(pg, i) for i in state(pg)}; col = pg.evaluate("document.querySelector('.acc').getBoundingClientRect().height")
+    hs = {i: body_h(pg, i) for i in state(pg)}; col = pg.evaluate("document.querySelector('[data-zone=panel] .acc').getBoundingClientRect().height")
     check('chaque corps >= 80 px', all(v >= 80 for v in hs.values()), str(hs))
-    check('tout tient dans la colonne (pas de défilement)', pg.evaluate("(()=>{const a=document.querySelector('.acc');return a.scrollHeight<=a.clientHeight+1})()"), f'{hs} colonne={col:.0f}')
-    check('3 séparateurs entre sections ouvertes', pg.locator('.acc [role=separator]').count() == 3)
+    check('tout tient dans la colonne (pas de défilement)', pg.evaluate("(()=>{const a=document.querySelector('[data-zone=panel] .acc');return a.scrollHeight<=a.clientHeight+1})()"), f'{hs} colonne={col:.0f}')
+    check('3 séparateurs entre sections ouvertes', pg.locator('[data-zone=panel] .acc [role=separator]').count() == 3)
     check('contenu rendu : inspecteur, DSL, problèmes', pg.locator('#accp-inspect .insp').count() == 1 and pg.locator('#accp-dsl textarea, #accp-dsl .cm-editor').count() >= 1 and pg.locator('#accp-problems .pb').count() == 1)
     pg.screenshot(path=SH + 'acc_tout_ouvert.png'); check('capture acc_tout_ouvert', True)
 
@@ -87,7 +87,7 @@ with sync_playwright() as p:
     pg.close(); pg = page(V2); cur[0] = pg
     H(pg, 'mat').click(); pg.wait_for_timeout(300)   # inspect + mat ouverts
     a0, b0 = body_h(pg, 'inspect'), body_h(pg, 'mat')
-    sep = pg.locator('.acc [role=separator]').first; bb = sep.bounding_box()
+    sep = pg.locator('[data-zone=panel] .acc [role=separator]').first; bb = sep.bounding_box()
     x, y = bb['x'] + bb['width'] / 2, bb['y'] + bb['height'] / 2
     pg.mouse.move(x + 40, y); pg.mouse.down(); pg.mouse.move(x + 40, y - 60, steps=6); pg.mouse.up(); pg.wait_for_timeout(300)
     a1, b1 = body_h(pg, 'inspect'), body_h(pg, 'mat')

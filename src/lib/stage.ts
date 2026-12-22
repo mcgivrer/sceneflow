@@ -294,7 +294,7 @@ export class Stage {
     }
     this.rankShadowLights();
     this.applyMode();
-    this.selIds = this.selIds.filter((id) => this.known(id));
+    this.selIds = this.selWanted.filter((id) => this.known(id));     // un groupe tout juste créé n'existe qu'une fois recompilé
   }
 
   private shadowRank: string[] = [];
@@ -763,7 +763,8 @@ export class Stage {
   // ─── Sélection et gizmo ──────────────────────────────────────
   /** Entité affichable ou groupe de la timeline courante. */
   private known(id: string) { return this.ents.has(id) || this.tl?.entities[id]?.kind === 'group'; }
-  setSelection(ids: string[]) { this.selIds = ids.filter((i) => this.known(i)); }
+  setSelection(ids: string[]) { this.selWanted = [...ids]; this.selIds = ids.filter((i) => this.known(i)); }
+  private selWanted: string[] = [];
   /** Boîte englobante d'une entité visible, ou de tout le contenu visible d'un groupe (vide sinon). */
   private boxOfId(id: string): THREE.Box3 {
     const e = this.ents.get(id); if (e) return e.live ? this.boxOf(e) : new THREE.Box3();

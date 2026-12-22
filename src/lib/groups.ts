@@ -276,12 +276,15 @@ export function moveGroup(g: Graph, id: string, dir: -1 | 1): boolean {
   const keys = Object.keys(g.groups!), a = keys.indexOf(id), b = keys.indexOf(sib[j]); [keys[a], keys[b]] = [keys[b], keys[a]];
   g.groups = Object.fromEntries(keys.map((k) => [k, g.groups![k]])); return true;
 }
-/** Déplace le pivot sans bouger le contenu à l'écran. */
-export function setPivot(d: GroupDef, pivot: V3) {
-  const s = restLocal(d); d.pivot = pivot.map(r3) as V3;
+/** Déplace le pivot (repère du contenu) sans bouger le contenu à l'écran ; les destinations absolues des nœuds Animer qui visent le groupe suivent. */
+export function setPivot(g: Graph, id: string, pivot: V3) {
+  const d = g.groups?.[id]; if (!d) return;
+  const s = restLocal(d), old = d.pos ?? [0, 0, 0]; d.pivot = pivot.map(r3) as V3;
   d.pos = sub(add(s.p, mulS(rotate(s.q, d.pivot), s.s)), d.pivot).map(r3) as V3;
+  const dp = sub(d.pos, old); if (dp.every((x) => near(x))) return;
+  for (const n of g.nodes) if (n.type === 'animate' && String(n.params.target ?? '').trim() === id && filled(n.params.move) && n.params.relative !== true && n.params.relative !== 'true') { const m = mapPoint(n.params.move, { p: dp, q: [0, 0, 0, 1], s: 1 }); if (m) n.params.move = m; }
 }
-/** Point de repos conseillé pour un pivot : milieu des positions, au niveau du point le plus bas (l'échelle garde les pieds au sol). */
+/** Point conseillé pour un pivot : milieu des positions, au niveau du point le plus bas (l'échelle garde les pieds au sol). */
 export function centerOf(points: V3[]): V3 | null {
   if (!points.length) return null;
   const mid = (k: number) => (Math.min(...points.map((p) => p[k])) + Math.max(...points.map((p) => p[k]))) / 2;

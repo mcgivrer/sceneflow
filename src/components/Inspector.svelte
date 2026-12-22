@@ -9,12 +9,18 @@
   import type { ParamValue, Scalar } from '../lib/types';
   import { layout } from '../lib/layout.svelte';
   import { materialDef } from '../lib/materials';
+  import GroupInspector from './GroupInspector.svelte';
+  import { canGroup, effective, groupOf } from '../lib/groups';
+  import { groupPath, groupsInOrder } from '../lib/scenemenu';
 
   const node = $derived(app.node(app.selNode));
   const spec = $derived(node ? KINDS[node.type] : undefined);
   const link = $derived(app.link(app.selLink));
   const linkNodes = $derived(link ? { a: app.node(link.from), b: app.node(link.to) } : null);
-  const targets = $derived([...new Set([...Object.keys(app.tl?.entities ?? {}), ...app.graph.nodes.filter((n) => n.type === 'object' || n.type === 'light').map((n) => n.id)])]);
+  const inGroup = $derived(node ? groupOf(app.graph, node) : undefined);
+  const eff = $derived(node && canGroup(node) ? effective(app.graph, node) : null);
+  const gname = (id?: string) => app.group(id)?.name ?? id ?? '';
+  const targets = $derived([...new Set([...Object.keys(app.graph.groups ?? {}), ...Object.keys(app.tl?.entities ?? {}), ...app.graph.nodes.filter((n) => n.type === 'object' || n.type === 'light').map((n) => n.id)])]);
   const myExecs = $derived(node ? (app.tl?.execs.filter((e) => e.nodeId === node.id) ?? []) : []);
 
   const num = (s: string, old: number): number | string => {
@@ -59,7 +65,9 @@
 </script>
 
 <div class="insp">
-  {#if node && spec}
+  {#if app.selGroup && app.group(app.selGroup)}
+    <GroupInspector id={app.selGroup} />
+  {:else if node && spec}
     <div class="row between">
       <div class="ttl tt" style="color:{spec.color}"><Icon name={nodeIcon(node.type)} size={16} /> {spec.label}</div>
       {#if node.type !== 'start' && node.type !== 'end'}<IconButton icon="delete" tip="Supprimer le nœud" onclick={removeSel} />{/if}
@@ -67,6 +75,16 @@
     <p class="dim help">{spec.help}</p>
     <label class="fld"><span>Identifiant</span><input value={node.id} readonly /></label>
     <label class="fld"><span>Nom affiché</span><input value={node.name ?? ''} oninput={(e) => setName(e.currentTarget.value)} placeholder={spec.label} /></label>
+    {#if canGroup(node)}
+      <div class="fld2"><span class="lab">Groupe</span>
+        <div class="row"><select aria-label="Groupe" value={inGroup ?? ''} onchange={(e) => app.placeItems([node.id], [], e.currentTarget.value || undefined)}>
+            <option value="">Aucun (racine)</option>{#each groupsInOrder(app.graph) as gid}<option value={gid}>{groupPath(app.graph, gid)}</option>{/each}
+          </select>
+          {#if inGroup}<IconButton icon="group" label="Sélectionner le groupe" tip="Sélectionner le groupe « {gname(inGroup)} »" onclick={() => app.selectGroup(inGroup)} />{/if}</div>
+        {#if inGroup}<span class="dim hint">Position et rotation sont relatives au groupe.</span>{/if}
+        {#if eff?.hidden || eff?.locked}<span class="warnc hint">{[eff.hidden ? 'Masqué' : '', eff.locked ? 'Verrouillé dans la vue 3D' : ''].filter(Boolean).join(' · ')}{eff.from.hidden || eff.from.locked ? ` (groupe « ${gname(eff.from.hidden ?? eff.from.locked)} »)` : ''}</span>{/if}
+      </div>
+    {/if}
     {#if spec.duration !== null}
       <div class="g2">
         <label class="fld"><span>Durée (s)</span><input value={show(node.duration ?? spec.duration)} onchange={(e) => setDur(e.currentTarget.value)} inputmode="decimal" /></label>
@@ -119,6 +137,7 @@
           <input value={show(v as Scalar)} list={p.kind === 'target' ? 'targets' : undefined} oninput={(e) => setParam(p.key, e.currentTarget.value)} />
         {/if}
         {#if p.hint}<span class="dim hint">{p.hint}</span>{/if}
+        {#if node.type === 'object' && (p.key === 'material' || p.key === 'color') && eff?.from[p.key]}<span class="warnc hint">Remplacé par le groupe « {gname(eff.from[p.key])} » : {p.key === 'material' ? materialDef(eff.material!).label : eff.color}.</span>{/if}
       </div>
     {/each}
     <datalist id="targets">{#each targets as t}<option value={t}></option>{/each}</datalist>

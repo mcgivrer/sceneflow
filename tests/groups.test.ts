@@ -12,6 +12,8 @@ import { DSL_SCHEMA, INTENT_SCHEMA, OPS_SCHEMA, graphToJson, graphToYaml, parseD
 import { evalTrack, mulberry32 } from '../src/lib/tracks';
 import { cameraLook } from '../src/lib/camera';
 import { entityStates, writeGesture } from '../src/lib/edit';
+import { groupPath, groupsInOrder, placeItems, sceneMenu } from '../src/lib/scenemenu';
+import { ICON_IDS } from '../src/lib/icons';
 import { copyNodes, pasteNodes } from '../src/lib/nodemenu';
 import type { Graph, Timeline } from '../src/lib/types';
 
@@ -171,8 +173,9 @@ test('un groupe ne se range pas dans lui-même ; supprimer, ordonner, identifian
 });
 
 test('déplacer le pivot ne bouge pas le contenu ; centre conseillé au sol', () => {
-  const g = scene(); g.groups = { a: { id: 'a', pos: [3, 0, 1], rot: [10, 40, 5], scale: 1.5 } }; node(g, 'hero').group = 'a'; const ref = stamp(g);
-  setPivot(g.groups.a, [1, 0, 2]); same(ref, stamp(g), 'pivot'); assert.deepEqual(centerOf([[0, 0, 0], [4, 3, 2]]), [2, 0, 1]); assert.equal(centerOf([]), null);
+  const g = scene(); g.groups = { a: { id: 'a', pos: [3, 0, 1], rot: [10, 40, 5], scale: 1.5 } }; node(g, 'hero').group = 'a';
+  node(g, 'walk').params = { ...node(g, 'walk').params, target: 'a', move: [3, 0, 7] }; const ref2 = stamp(g);
+  setPivot(g, 'a', [1, 0, 2]); same(ref2, stamp(g), 'pivot, animation comprise'); assert.deepEqual(centerOf([[0, 0, 0], [4, 3, 2]]), [2, 0, 1]); assert.equal(centerOf([]), null);
 });
 
 test('arbre : ordre, profondeur, repli, filtre, instances et instant de création', () => {
@@ -234,4 +237,17 @@ test('sélection d\'un groupe et de son contenu : le déplacement n\'est pas com
 test('un groupe animé se déplace depuis l\'instant courant, avec un avertissement', () => {
   const g = scene(); g.groups = { v: { id: 'v' } }; node(g, 'hero').group = 'v'; node(g, 'walk').params = { ...node(g, 'walk').params, target: 'v', move: [0, 0, 6] };
   const tl = compile(g), r = writeGesture(g, tl, 1.5, ['v'], { kind: 'move', delta: [2, 0, 0] }); assert.deepEqual(r.groups, ['v']); assert.ok(r.warnings.some((w) => /walk/.test(w))); assert.deepEqual(g.groups.v.pos, [2, 0, 0]);
+});
+
+// ─── Menu de l'arbre ───────────────────────────────────────────
+test('menu de l\'arbre : entrées selon la sélection, rangement possible ou non', () => {
+  const g = scene(); g.groups = { rue: { id: 'rue', name: 'Rue' }, l: { id: 'l', name: 'Lampes', parent: 'rue', locked: true }, z: { id: 'z' } }; node(g, 'lamp').group = 'l';
+  const by = (n: string[], k: string[]) => Object.fromEntries(sceneMenu(g, n, k).map((i) => [i.id, i])), into = (n: string[], k: string[]) => placeItems(g, n, k).filter((i) => i.enabled).map((i) => i.id);
+  assert.deepEqual(sceneMenu(g, [], []).filter((i) => !i.sep).map((i) => i.id), ['new', 'expandAll', 'collapseAll']);
+  assert.equal(groupPath(g, 'l'), 'Rue › Lampes'); assert.deepEqual(groupsInOrder(g), ['rue', 'l', 'z']);
+  assert.deepEqual(into(['hero'], []), ['into:rue', 'into:l', 'into:z']); assert.deepEqual(into(['lamp'], []), ['into:', 'into:rue', 'into:z']); assert.deepEqual(into([], ['rue']), ['into:z'], 'ni racine (déjà), ni lui-même, ni son sous-groupe');
+  const cam = by(['cam'], []); assert.ok(!cam.group.enabled && !cam.hide.enabled && cam.rename.enabled && cam.delete.enabled); assert.ok(cam.group.reason);
+  const lamp = by(['lamp'], []); assert.equal(lamp.lock.label, 'Déverrouiller', 'verrou hérité'); assert.equal(lamp.hide.label, 'Masquer'); assert.ok(!lamp.ungroup.enabled);
+  const grp = by([], ['z']); assert.ok(grp.ungroup.enabled && grp.up.enabled && !grp.down.enabled); assert.match(grp.delete.label, /contenu/); assert.ok(!by(['hero', 'lamp'], []).rename.enabled);
+  for (const i of [...sceneMenu(g, ['hero'], []), ...sceneMenu(g, [], ['rue']), ...sceneMenu(g, [], [])].flatMap((x) => [x, ...(x.children ?? [])])) if (i.icon) assert.ok(ICON_IDS.includes(i.icon), i.icon);
 });

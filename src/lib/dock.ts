@@ -5,12 +5,14 @@ import type { FloatRect, Layout } from './layout';
 import { DEFAULT_ACC, MIN_BODY, SEC_IDS } from './accordion';
 import type { IconId } from './icons';
 
-export type ViewId = 'pal' | 'graph' | 'vp' | 'tl' | 'inspect' | 'mat' | 'dsl' | 'problems';
-export const VIEW_IDS: ViewId[] = ['pal', 'graph', 'vp', 'inspect', 'mat', 'dsl', 'problems', 'tl'];
-export const VIEW_LABELS: Record<ViewId, string> = { pal: 'Palette', graph: 'Graphe', vp: 'Vue 3D', tl: 'Timeline', inspect: 'Inspecteur', mat: 'Matériaux', dsl: 'DSL', problems: 'Problèmes' };
+export type ViewId = 'pal' | 'scene' | 'graph' | 'vp' | 'tl' | 'inspect' | 'mat' | 'dsl' | 'problems';
+export const VIEW_IDS: ViewId[] = ['pal', 'scene', 'graph', 'vp', 'inspect', 'mat', 'dsl', 'problems', 'tl'];
+export const VIEW_LABELS: Record<ViewId, string> = { pal: 'Palette', scene: 'Scène', graph: 'Graphe', vp: 'Vue 3D', tl: 'Timeline', inspect: 'Inspecteur', mat: 'Matériaux', dsl: 'DSL', problems: 'Problèmes' };
 /** Icône de chaque vue (jeu d'icônes : en-têtes de section, bascules de la vue étroite). */
-export const VIEW_ICONS: Record<ViewId, IconId> = { pal: 'view-palette', graph: 'view-graph', vp: 'view-3d', tl: 'view-timeline', inspect: 'view-inspector', mat: 'view-materials', dsl: 'view-dsl', problems: 'view-problems' };
+export const VIEW_ICONS: Record<ViewId, IconId> = { pal: 'view-palette', scene: 'view-scene', graph: 'view-graph', vp: 'view-3d', tl: 'view-timeline', inspect: 'view-inspector', mat: 'view-materials', dsl: 'view-dsl', problems: 'view-problems' };
 export const SECTION_VIEWS: ViewId[] = ['inspect', 'mat', 'dsl', 'problems'];
+/** Sections de la vue étroite (une seule ouverte à la fois) : l'arbre de scène, puis les panneaux. */
+export const NARROW_VIEWS: ViewId[] = ['scene', ...SECTION_VIEWS];
 export const isView = (x: unknown): x is ViewId => VIEW_IDS.includes(x as ViewId);
 export type Side = 'left' | 'right' | 'top' | 'bottom';
 export const SIDES: Side[] = ['left', 'right', 'top', 'bottom'];
@@ -19,6 +21,7 @@ export const SIDE_LABELS: Record<Side, string> = { left: 'Gauche', right: 'Droit
 export const DOCK_VERSION = 3;
 export const MIN_ZONE = 120;                               // taille minimale d'une zone (px)
 export const FLOAT_MIN2 = { w: 200, h: 120 };              // taille minimale d'un panneau flottant
+export const SCENE_H = 290;                                 // hauteur préférée de l'arbre de scène au-dessus de la palette
 export const DEFAULT_BODY_H = 260;                          // hauteur préférée du corps d'une vue empilée
 
 /** Zone : une ou plusieurs vues empilées en accordéon (une vue seule occupe toute la zone). */
@@ -54,13 +57,13 @@ export function dockFromPx(px: PxLayout, vw = 1600, vh = 900): Dock {
   const panel = zone('panel', [...SECTION_VIEWS], { ...DEFAULT_ACC.open }, { ...DEFAULT_ACC.h });
   const root: Split = {
     t: 'split', dir: 'v', sizes: [top, tl], kids: [
-      { t: 'split', dir: 'h', sizes: [pal, graph, right], kids: [zone('pal', ['pal']), zone('graph', ['graph']), { t: 'split', dir: 'v', sizes: [vp, 1 - vp], kids: [zone('vp', ['vp']), panel] }] },
+      { t: 'split', dir: 'h', sizes: [pal, graph, right], kids: [zone('pal', ['scene', 'pal'], { scene: true, pal: true }, { scene: SCENE_H }), zone('graph', ['graph']), { t: 'split', dir: 'v', sizes: [vp, 1 - vp], kids: [zone('vp', ['vp']), panel] }] },
       band(zone('tl', ['tl']))
     ]
   };
   return norm({ root, floats: [], hidden: {}, max: null, zn: 5, last: 'inspect', autoProblems: false });
 }
-export const defaultDock = (vw = 1600, vh = 900): Dock => dockFromPx({ palW: 180, rightW: 430, tlH: 210, vpH: 330 }, vw, vh);
+export const defaultDock = (vw = 1600, vh = 900): Dock => dockFromPx({ palW: 240, rightW: 430, tlH: 210, vpH: 330 }, vw, vh);
 function norm(d: Dock): Dock { d.root = d.root ? fix(d.root) : null; return d; }
 
 // ─── Parcours ─────────────────────────────────────────────────
@@ -185,7 +188,7 @@ export function detach(dock: Dock, view: ViewId, rect: FloatRect | undefined, vw
   return norm(d);
 }
 /** Zone d'accueil par défaut quand la dernière zone connue n'existe plus : palette à gauche, timeline en bas, le reste à droite. */
-export const DEFAULT_SIDE: Record<ViewId, Side> = { pal: 'left', tl: 'bottom', graph: 'right', vp: 'right', inspect: 'right', mat: 'right', dsl: 'right', problems: 'right' };
+export const DEFAULT_SIDE: Record<ViewId, Side> = { pal: 'left', scene: 'left', tl: 'bottom', graph: 'right', vp: 'right', inspect: 'right', mat: 'right', dsl: 'right', problems: 'right' };
 /** Rattache un panneau flottant : à sa dernière zone si elle existe (empilé), sinon sur le bord par défaut. Ne perd jamais la vue. */
 export function attach(dock: Dock, view: ViewId): Dock {
   const f = floatOf(dock, view); if (!f) return dock;
@@ -335,10 +338,13 @@ export function validateDock(raw: unknown, vw = 1600, vh = 900): Dock | null {
   const hidden: Dock['hidden'] = {}; for (const v of VIEW_IDS) if (r.hidden?.[v] === true) hidden[v] = true;
   let d: Dock = {
     root, floats, hidden, max: isView(r.max) ? r.max : null, zn: Number.isFinite(r.zn) ? Math.max(5, Math.floor(r.zn)) : 5,
-    last: isView(r.last) && SECTION_VIEWS.includes(r.last) ? r.last : 'inspect', autoProblems: r.autoProblems === true
+    last: isView(r.last) && NARROW_VIEWS.includes(r.last) ? r.last : 'inspect', autoProblems: r.autoProblems === true
   };
   d.zn = Math.max(d.zn, ...zones(root).map((z) => Number(/^z(\d+)$/.exec(z.id)?.[1] ?? 0)));
   d = norm(d);
+  // disposition enregistrée avant l'arbre de scène : il s'empile au-dessus de la palette, sans toucher au reste
+  const pz = zoneOf(d, 'pal');
+  if (pz && !allViews(d).includes('scene')) { if (pz.views.length === 1) pz.open.pal = true; pz.views.unshift('scene'); pz.open.scene = true; pz.h.scene = SCENE_H; }
   for (const v of VIEW_IDS) if (!allViews(d).includes(v)) d = dockTo(d, v, { kind: 'window', side: DEFAULT_SIDE[v] });   // vue manquante : jamais perdue
   if (d.max && !allViews(d).includes(d.max)) d.max = null;
   return d;

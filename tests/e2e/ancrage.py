@@ -5,7 +5,7 @@ from navigateur import lancer  # SwiftShader par défaut, GPU=1 pour la carte gr
 import json, os
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 SH = os.path.join(ROOT, 'shots') + os.sep
-VIEWS = ['pal', 'graph', 'vp', 'tl', 'inspect', 'mat', 'dsl', 'problems']
+VIEWS = ['pal', 'scene', 'graph', 'vp', 'tl', 'inspect', 'mat', 'dsl', 'problems']
 res = []
 def check(n, ok, info=''):
     res.append((n, bool(ok))); print(('OK  ' if ok else 'KO  ') + n, info, flush=True)
@@ -35,11 +35,12 @@ with sync_playwright() as p:
     z0 = zones(); ids = [z['id'] for z in z0]
     check('disposition par défaut : 5 zones', ids == ['pal', 'graph', 'vp', 'panel', 'tl'], str(ids))
     zp = {z['id']: z for z in z0}
-    check('défaut : palette 180 px, colonne droite 430 px, timeline 210 px', abs(zp['pal']['w'] - 180) < 2 and abs(zp['vp']['w'] - 430) < 2 and abs(zp['tl']['h'] - 210) < 2, str([zp['pal']['w'], zp['vp']['w'], zp['tl']['h']]))
+    check('défaut : colonne gauche 240 px, colonne droite 430 px, timeline 210 px', abs(zp['pal']['w'] - 240) < 2 and abs(zp['vp']['w'] - 430) < 2 and abs(zp['tl']['h'] - 210) < 2, str([zp['pal']['w'], zp['vp']['w'], zp['tl']['h']]))
+    check('colonne gauche : arbre de scène au-dessus de la palette', zp['pal']['views'] == ['scene', 'pal'], str(zp['pal']['views']))
     check('panneau : 4 sections en accordéon', zp['panel']['views'] == ['inspect', 'mat', 'dsl', 'problems'])
     pg.screenshot(path=SH + 'anc_defaut.png'); check('capture anc_defaut', True)
     names = pg.evaluate("[...document.querySelectorAll('[data-grip]')].map(g=>g.getAttribute('aria-label'))")
-    check('chaque poignée a un nom accessible', len(names) == 8 and all(n and 'Déplacer la vue' in n for n in names), str(len(names)))
+    check('chaque poignée a un nom accessible', len(names) == 9 and all(n and 'Déplacer la vue' in n for n in names), str(len(names)))
     sz = pg.evaluate("(()=>{const g=document.querySelector('[data-grip=pal]');const s=getComputedStyle(g,'::before');return [parseFloat(s.width),parseFloat(s.height),getComputedStyle(g).touchAction]})()")
     check('poignée (souris) : zone de saisie de 44 px de haut, touch-action none', sz[1] >= 44 and sz[2] == 'none', str(sz))
     coarse = pg.evaluate("(()=>{const out=[];const walk=(rules)=>{for(const r of rules){if(r.media&&/pointer:\\s*coarse/.test(r.conditionText||r.media.mediaText)){for(const c of r.cssRules)if(c.selectorText&&/\\.grip/.test(c.selectorText)&&!/::before/.test(c.selectorText))out.push([c.style.minWidth,c.style.minHeight])}else if(r.cssRules)walk(r.cssRules)}};for(const sh of document.styleSheets){try{walk(sh.cssRules)}catch(e){}}return out})()")
@@ -88,7 +89,9 @@ with sync_playwright() as p:
     # empiler sur l'en-tête d'une zone
     reset(); pz = zof('inspect'); hb = pg.locator('#acch-mat').bounding_box(); drag('pal', hb['x'] + hb['width'] / 2 - 40, hb['y'] + hb['height'] / 2)
     check('bande d\'en-tête : la palette est empilée dans le panneau', 'pal' in zof('inspect')['views'] and zof('graph') is not None and zof('pal')['id'] == 'panel' and pg.locator('.acc .sec[data-sec=pal]').count() == 1, str(zof('pal')))
-    check('plus de zone vide laissée par la palette', all(z['views'] for z in zones()) and 'pal' not in [z['id'] for z in zones()])
+    check('la palette partie, l\'arbre garde seul la colonne gauche', next(z['views'] for z in zones() if z['id'] == 'pal') == ['scene'])
+    hb = pg.locator('#acch-mat').bounding_box(); drag('scene', hb['x'] + hb['width'] / 2 - 40, hb['y'] + hb['height'] / 2)
+    check('plus de zone vide laissée par la palette et l\'arbre', all(z['views'] for z in zones()) and 'pal' not in [z['id'] for z in zones()], str([z['id'] for z in zones()]))
     reset()
 
     # ── 5. panneaux flottants ─────────────────────────────────────

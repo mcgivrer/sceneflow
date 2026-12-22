@@ -30,7 +30,7 @@ export interface GroupDef {
   pos?: [number, number, number];
   rot?: [number, number, number];          // degrés, ordre YXZ comme les objets
   scale?: number;                          // uniforme
-  pivot?: [number, number, number];        // centre de rotation et d'échelle, dans le repère du parent
+  pivot?: [number, number, number];        // centre de rotation et d'échelle, dans le repère du contenu
   hidden?: boolean;
   locked?: boolean;
   material?: string;                       // matériau commun (remplace celui des objets ; le groupe le plus proche l'emporte)

@@ -14,7 +14,7 @@
 
   createHosts();
   let showLayout = $state(false);
-  const folds: [string, string, ViewId[]][] = [['pal', 'Palette', ['pal']], ['graph', 'Graphe', ['graph']], ['vp', '3D', ['vp']], ['panel', 'Panneaux', SECTION_VIEWS], ['tl', 'Timeline', ['tl']]];
+  const folds: [string, string, ViewId[]][] = [['scene', 'Scène', ['scene']], ['pal', 'Palette', ['pal']], ['graph', 'Graphe', ['graph']], ['vp', '3D', ['vp']], ['panel', 'Panneaux', SECTION_VIEWS], ['tl', 'Timeline', ['tl']]];
   const isOn = (vs: ViewId[]) => vs.some((v) => !layout.d.hidden[v]);
   const setOn = (vs: ViewId[], on: boolean) => { for (const v of vs) layout.setHidden(v, !on); };
   let nano = $state<NanoState>('absent');
@@ -44,7 +44,10 @@
     else if (mod && e.key.toLowerCase() === 'y' && !typing) { e.preventDefault(); app.redo(); }
     else if (!typing && !mod && !e.altKey && ['w', 'e', 'q'].includes(e.key.toLowerCase())) { app.gizmoMode = ({ w: 'move', e: 'rotate', q: 'select' } as const)[e.key.toLowerCase() as 'w' | 'e' | 'q']; }
     else if (!typing && !mod && e.key.toLowerCase() === 'f') { app.focusReq++; }
-    else if (!typing && e.key === 'Escape') { app.selEnts = []; app.viewNotice = []; }
+    else if (mod && e.key.toLowerCase() === 'g' && !typing) { e.preventDefault(); e.shiftKey ? app.ungroupSelection() : app.groupSelection(); }
+    else if (!typing && !mod && !e.altKey && e.key.toLowerCase() === 'h') { app.toggleFlag('hidden'); }
+    else if (!typing && !mod && !e.altKey && e.key.toLowerCase() === 'l') { app.toggleFlag('locked'); }
+    else if (!typing && e.key === 'Escape') { app.selEnts = []; app.selGroup = null; app.viewNotice = []; }
     else if (e.key === ' ' && !typing && tg.tagName !== 'BUTTON') { e.preventDefault(); app.togglePlay(); }
   }
 </script>
